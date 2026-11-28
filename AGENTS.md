@@ -49,148 +49,33 @@ pieces an agent must keep in sync if touching either side:
 
 `/synthesize` takes an `engine` param: `kokoro` (default) or `pocket`. Both emit
 the same int16 PCM @ 24 kHz stream, so the app/audio path is engine-agnostic.
+Full detail, mechanisms and measurements: `docs/agent/engines.md`. Rules:
 
-- **Kokoro** — `Engine` in `server.py`, ONNX/CPU, bundled, instant. Voices = the
-  54 model voices.
-- **Pocket TTS** (Kyutai) — `pocket_engine.py`, PyTorch/**CPU**, ~10x realtime.
-  Replaced Chatterbox. One model family, two modes:
-  - **Catalog voices** (built-in, no account): 26 predefined speakers from the
-    *ungated* `kyutai/pocket-tts-without-voice-cloning` weights. They download
-    from Hugging Face when Pocket first loads, which `refreshHD` does at launch
-    whenever Pocket is installed and either the selected engine or pre-loaded
-    (`autoLoadHD`, default on). A catalog name (e.g. `michael`) is passed straight to
-    `get_state_for_audio_prompt`.
-  - **Cloning** (opt-in, no account): clone any ~20s reference WAV in `hd-voices/`.
-    Kyutai's cloning weights are CC-BY-4.0, so Yap fetches a byte-identical mirror
-    (`CLONING_WEIGHTS_URL`) and checks the pinned SHA256 before use. **No HF
-    account, no token, no Keychain** — that path is gone, `Keychain.swift` with it.
-    A cloned-voice request with cloning off still returns **403**.
-  - **Don't remove `_restore_language_origin()`.** Loading through our own config
-    silently breaks all 26 catalog voices while cloning keeps working. Mechanism
-    and the rest of the weights pipeline: `docs/ARCHITECTURE.md`. Test:
-    `test_catalog_voices_survive_a_custom_config`.
-  Lazy — no torch import until first Pocket use; per-voice conditioning cached;
-  inference serialized by a lock.
-
-Key facts an agent must keep straight:
-- Pocket deps are **not** in `requirements.txt` (too heavy, pulls torch ~1 GB).
-  They install on demand into `hd-packages/` via `/engines/pocket/install`, from
-  the hash lock `requirements-pocket.txt`, which **also** carries kokoro-onnx +
-  onnxruntime so ONE process serves both engines. Both Python environments
-  install only from hash locks; edit the `.in`, never the `.txt`
-  (`backend/DEPENDENCIES.md`). The install also fetches the cloning weights
-  (+209 MB) into `pocket-weights/`.
-  `/engines/pocket/cloning/install` does the weights alone, for a retry or for
-  someone who installed Pocket before they existed. Pocket pulls numpy ≥2; kokoro-onnx imports fine on it (verified).
-- `BackendManager` adds `hd-packages` to the backend's `PYTHONPATH` when present
-  (FIRST, so its torch/numpy win). It injects no credentials of any kind. Restart
-  the backend after installing the engine or the cloning weights: Pocket resolves
-  its config once at load.
-- Cloning. **Never source or ship celebrity / non-consented voices.** The UI says
-  clone only what you have rights to (Pocket has no built-in watermark, unlike the
-  old Chatterbox). Starter voices are CMU ARCTIC (free); **Get free starter voices** in Settings ▸
-  Voices ▸ Clone a voice calls `/voices/hd/starters` to fetch them. (Internal Swift identifiers still use the `hd*` prefix — `hdVoice`,
-  `hdInstalled`, `installHD` — they now denote the Pocket engine.)
-- **A selected cloned voice must survive restart.** `refreshHD` demotes a cloned
-  `hdVoice` to a catalog default ONLY when cloning is *genuinely* unavailable —
-  the model **loaded** and `cloning` still came back off (weights absent + no
-  weights not installed). It keys on the loaded `cloning` verdict, **NOT**
-  `cloning_installed`: the engine is lazy, so the weights are on disk before they
-  are loaded (`cloning_installed=true` yet `cloning=false`), and a disk check would
-  wrongly demote a working clone. It must NOT demote during the lazy warm-up
-  window (Pocket loads on first use, so `cloning` reads false before `warmHD`
-  loads it) — that silently reset the user's clone on every launch.
-- **Pocket output is trimmed before it leaves the engine** (`trim_padding`): the
-  model pads every utterance with its own silence, and playing that is what makes
-  the `GAP_*` constants mean different things on the two engines. It only ever
-  removes, and never empties a clip it can't read. Measurements and the detector:
-  `docs/ARCHITECTURE.md`.
-- Speed is applied at **playback** (AVAudioUnitTimePitch rate, live-adjustable),
-  not the backend — parity across engines. The player pre-buffers a 0.35s cushion
-  (both engines now; Pocket is fast enough not to need the old HD buffer logic).
-- Pocket is fast enough for the plain per-segment pipeline — the Chatterbox
-  buffer-aware HD chunking (`merge_for_hd` + cost model) and its tools/tests were
-  removed.
-- **Memory: only the active engine stays resident.** Both engines used to sit
-  loaded at once (~1 GB with Pocket/torch). `POST /engines/{name}/unload` frees
-  one; the app offloads the *inactive* engine when you switch (but never mid-read —
-  it guards on `status`). Both synth paths lazily reload on the next read, so
-  offload is safe. The "Pre-load Pocket at launch" pref keeps Pocket hot even on
-  Kokoro (memory-for-latency opt-in), so offload skips it then.
-- **The audio engine is parked when idle.** `AudioPlayer.stop()` (and read
-  completion + the error path) call `engine.stop()`, not just `player.stop()` —
-  otherwise the `AVAudioEngine` render thread + its `AUScheduledParameterRefresher`
-  spin **continuously at ~7-8% CPU** after the first read, forever. `start()`/
-  `resume()` restart it (the 0.35s cushion hides the latency); `start()` **throws**
-  on engine-start failure so a dead engine can't schedule buffers that never play
-  and hang the drain loop in "Reading". `active` stops a route change from waking a
-  parked engine. Regression test: `--selftest` "engine parks when idle".
-- **The read stream is backpressured; keep it that way.** Both engines generate
-  far faster than realtime (measured on the README: Kokoro 9.1x, Pocket 14.4x), so
-  an ungated read queues the *whole document* onto the player node ahead of the
-  listener — 2,950 buffers / 57 MB for 11 minutes of audio, ~19,850 / 381 MB at
-  46k chars. `AppState.streamGate` → `AudioPlayer.gate` stalls the reader above
-  `AudioPlayer.maxQueuedSeconds` (10s), which also makes the gate the **only**
-  place a superseded read is torn down: returning `false` abandons the
-  `AsyncBytes` sequence, cancelling the URLSession task so the backend stops
-  synthesizing (verified: 767% → 0% CPU within 3s). `generation` alone only
-  *ignores* arriving bytes. Regression test: `--backpressure`.
-- **Backpressure makes the connection outlive the response, so the server must
-  hold it open for the whole read.** Reading at playback rate means a body the
-  backend finished writing is still draining out of the socket for as long as it
-  takes to *hear* it; uvicorn's 5s `timeout_keep_alive` closes it mid-drain and
-  the app silently loses the tail. `server.py` sets `KEEP_ALIVE`, and the comment
-  there carries the measurement — don't restore the default. Tests: `--tailtest`
-  end-to-end, `TestKeepAlive` for the setting.
-- @Published writes from the audio-stream callback **must** hop to the main actor
-  (`Task { @MainActor in … }`) — doing it off-main updates the menu bar off-main
-  and SIGABRTs. This bit us once.
-- **CLI probes that park the run loop run from `YapMain`, not the app delegate.**
-  `--pipetest` / `--backpressure` / `--tailtest` / `--providertest` / `--firstrun` end in `dispatchMain()` (`--hudtest` in `NSApplication.run()`); started from
-  `applicationDidFinishLaunching` they SIGTRAP on
-  `NSViewIsCurrentlyBuildingLayerTreeForDisplay` because the MenuBarExtra's layer
-  tree is mid-build. Flags that just print and `exit(0)` are fine where they are.
+- **Kokoro** is `Engine` in `server.py` (ONNX/CPU, bundled); **Pocket TTS** is `pocket_engine.py` (PyTorch/CPU, lazy, torch imported on first use). Catalog voices need no account; cloning is opt-in via a SHA256-pinned mirror (`CLONING_WEIGHTS_URL`), with no HF account, token or Keychain.
+- **A cloned-voice request with cloning off returns 403.** **Never source or ship celebrity / non-consented voices.**
+- **Don't remove `_restore_language_origin()`** (test `test_catalog_voices_survive_a_custom_config`).
+- Pocket deps are **not** in `requirements.txt`; they install on demand into `hd-packages/` from the hash lock `requirements-pocket.txt`. Both Python environments install only from hash locks: edit the `.in`, never the `.txt` (`backend/DEPENDENCIES.md`). Restart the backend after installing the engine or the cloning weights.
+- **A selected cloned voice must survive restart:** `refreshHD` demotes it only on the loaded `cloning` verdict, never `cloning_installed`, and never during lazy warm-up.
+- **Pocket output is trimmed in the engine** (`trim_padding`); it only removes and never empties a clip it can't read.
+- Speed is applied at **playback**, not in the backend.
+- **Only the active engine stays resident** (`POST /engines/{name}/unload`; the app offloads the inactive engine on switch, never mid-read, and skips Pocket when "Pre-load Pocket at launch" is on).
+- **The audio engine is parked when idle:** `AudioPlayer.stop()` calls `engine.stop()`, and `start()` throws on failure (test `--selftest` "engine parks when idle").
+- **The read stream is backpressured; keep it that way** (`AppState.streamGate` -> `AudioPlayer.gate`, test `--backpressure`), and **the server must hold the connection open for the whole read**: keep `KEEP_ALIVE` in `server.py` (tests `--tailtest`, `TestKeepAlive`).
+- @Published writes from the audio-stream callback **must** hop to the main actor (`Task { @MainActor in … }`).
+- **CLI probes that park the run loop run from `YapMain`, not the app delegate** (`--pipetest`, `--backpressure`, `--tailtest`, `--providertest`, `--firstrun`, `--hudtest`).
+- Internal Swift identifiers keep the `hd*` prefix (`hdVoice`, `hdInstalled`, `installHD`); they denote the Pocket engine.
 
 ## Ears (dictation — STT, in-app, no backend)
 
-Push-to-talk dictation lives entirely in the app, off the ANE via
-[FluidAudio](https://github.com/FluidInference/FluidAudio) — `server.py` is not
-involved. `Dictation.swift` owns the mic + models; `DictationController.swift`
-owns the hotkey, the floating HUD, and paste-at-cursor.
+Push-to-talk dictation lives entirely in the app (FluidAudio, ANE); `server.py`
+is not involved. `Dictation.swift` owns mic + models, `DictationController.swift`
+the hotkey, HUD and paste-at-cursor. Full detail: `docs/agent/ears.md`. Rules:
 
-Two-model design (mirrors FluidVoice), an agent must keep these straight:
-
-- **Streaming model** (Parakeet EOU Flash English / Nemotron multilingual) drives
-  the *instant* live transcript — low latency, but lossy (cuts/misses words).
-- **Accurate batch model** (Parakeet TDT v2 English / v3 multilingual) produces
-  the inserted text, and also powers a **rolling preview**: `refineLoop`
-  re-transcribes everything-so-far ~1/sec while you talk (and at once when you
-  pause), published as `Dictation.refined`. Sequential passes self-throttle (no pile-up); past the
-  180s recorder cap it falls back to the live partial. The concat runs off the
-  main actor (`Task.detached`, result wrapped in `SendableBufferBox`); only a
-  cheap `frameCount` is read on main.
-- **HUD display** = `TranscriptStitch.merge(refined:partial:)`: accurate head +
-  live streaming tail, anchored on refined's last two words so the two models'
-  differing tokenization doesn't dup/drop at the seam. Pure + unit-tested in
-  `--selftest`.
-- **Stop always decodes the ending.** Quiet final words can resemble noise;
-  never use loudness to declare the transcript complete. The overlapping final
-  segment and fallbacks are in `docs/ARCHITECTURE.md`; `--dictstop` checks them.
-- **Two passes never share `finalASR`** (`AsrManager`, not thread-safe). The
-  final pass cancels and awaits `refineTask` before using the batch manager.
-- **The HUD owns its own drag, size and place.** Don't go back to
-  `isMovableByWindowBackground`, don't re-enable the hosting view's
-  `sizingOptions`, and send every placement through `HUDPlacement.onScreen`: a
-  remembered spot must never rest off screen. Why, with the measurements:
-  `docs/ARCHITECTURE.md`, *The HUD window*. `--hudtest` checks it.
-
-Gotchas: `@Published` writes from the streaming callback / refine loop must hop
-to the main actor. When Dictation is enabled, the selected model pair downloads
-at launch if missing. The menu's Dictate button and the engine picker, Download
-model, or Retry in Settings ▸ Models can also request downloads while Dictation
-is off. Deleted models download again at the next launch if Dictation is on.
-Models are cached in `~/Library/Application Support/FluidAudio/Models`.
-Dictation needs Microphone permission.
+- Two models: a lossy **streaming** model for the live transcript and an **accurate batch** model that produces the inserted text and the rolling `refineLoop` preview; the HUD shows `TranscriptStitch.merge(refined:partial:)`.
+- **Stop always decodes the ending**; never use loudness to declare the transcript complete (`--dictstop`).
+- **Two passes never share `finalASR`**: the final pass cancels and awaits `refineTask` first.
+- **The HUD owns its own drag, size and place.** Don't use `isMovableByWindowBackground`, don't re-enable the hosting view's `sizingOptions`, and send every placement through `HUDPlacement.onScreen` (`--hudtest`).
+- `@Published` writes from the streaming callback / refine loop must hop to the main actor. Models cache in `~/Library/Application Support/FluidAudio/Models`; dictation needs Microphone permission.
 
 ## Agent API (voice and ears for other programs)
 
@@ -245,98 +130,22 @@ models, the venv, `.build/`, or `dist/`.
 
 ## Build, run, validate
 
+The command list (every probe, `--legacy` controls, pytest fast and `--runslow`
+sets, DMG) and the validation ladder are in `docs/agent/build-validate.md`.
+Essentials:
+
 ```bash
-# backend alone (auto-builds venv first run, then serves on :8766)
-bash scripts/run_backend.sh
-
-# build the app bundle and launch it
-bash scripts/build_app.sh && open dist/Yap.app
-
-# Swift headless tests: preprocessing + clipboard-restore
+bash scripts/run_backend.sh                        # backend alone, :8766
+bash scripts/build_app.sh && open dist/Yap.app     # build and launch
 cd app && swift build && "$(swift build --show-bin-path)/Yap" --selftest
-# Swift full-pipeline probe (clean -> stream) on any file, all profiles:
-"$(swift build --show-bin-path)/Yap" --pipetest ../README.md
-# Streaming backpressure probe (real player + gate vs the live backend, 25s):
-"$(swift build --show-bin-path)/Yap" --backpressure ../README.md
-# Does a read survive to its LAST word? (runs in realtime — 1500 chars ≈ 2 min)
-"$(swift build --show-bin-path)/Yap" --tailtest ../README.md 1500 [port]
-# Does "Apply & restart engine" apply the provider AND leave the engine up?
-# Runs on port 8767 so it never evicts a running Yap's backend. --legacy runs the
-# pre-fix stop()+start() sequence, i.e. the control that must fail.
-"$(swift build --show-bin-path)/Yap" --providertest [port] [--legacy]
-# Dictation (needs the English models downloaded; any speech file, e.g. `say -o`):
-# cost of one batch pass by utterance length, then stop latency + path + words
-# vs a full pass, real time. --legacy forces the full final pass (the control).
-"$(swift build --show-bin-path)/Yap" --dictbench speech.aiff
-"$(swift build --show-bin-path)/Yap" --dictstop speech.aiff [seconds] [--legacy]
-# A fresh install, end to end: launch fetches Kokoro (~340 MB, real download),
-# the backend reloads it, the voice list fills. Needs an EMPTY fake home; it
-# refuses otherwise and runs its own sidecar on 18772.
-CFFIXED_USER_HOME=$(mktemp -d) "$(swift build --show-bin-path)/Yap" --firstrun
-# Render the menu (both halves) and every Settings pane, light + dark, to PNGs.
-# Uses sample history, never yours; titled windows need Screen Recording for the
-# terminal, else they fall back to an offscreen draw without window chrome.
-# It opens every Settings pane ON SCREEN and takes focus from whatever Lino is
-# doing: run it only when the change touches the menu or a Settings pane, never
-# to look at one small view (Lino, 2026-10-23).
-"$(swift build --show-bin-path)/Yap" --uishot /tmp/yap-ui
-# Can the dictation HUD be dragged, including while the transcript grows, and
-# does it come back where it was left without ever resting off screen? Posts
-# real mouse events, so it runs from the SIGNED bundle through `open` (that is
-# where the Accessibility grant lives) and takes the pointer for ~8s. --legacy
-# is the pre-fix drag behaviour, the control that must fail.
-bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/hudtest.txt --args --hudtest [--legacy]; cat /tmp/hudtest.txt
-# Does the menu's Read button, in Clipboard capture, read the app behind Yap?
-# Opens a scratch file in TextEdit, clicks a Yap window to bring Yap forward, then
-# runs the clipboard capture. Signed bundle through `open`, needs an unlocked
-# screen, takes the keyboard for a few seconds. --legacy is the control.
-bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/readbutton.txt --args --readbuttontest [--legacy]; cat /tmp/readbutton.txt
-# In an app where ⌘C copies nothing (Claude Code fullscreen; TextEdit stands in),
-# is a fresh clipboard read without the doomed ⌘C, does one working ⌘C clear the
-# app's record, and does the refusal notice show without taking focus? Same
-# launch rules as above. --legacy is the control.
-bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/capturetest.txt --args --capturetest [--legacy]; cat /tmp/capturetest.txt
-
-# security gate (CI runs it on every PR: .github/workflows/security.yml)
-bash scripts/audit-deps.sh && bash scripts/audit-code.sh
-
-# backend robustness suite — fast set (every code path, one cheap case each)
+bash scripts/audit-deps.sh && bash scripts/audit-code.sh   # security gate
 cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
-# ...and the full net, incl. scale synthesis + Pocket/torch + CoreML (~17 min, pegs the CPU)
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q --runslow
-
-# package a release DMG
-bash scripts/make_dmg.sh        # -> dist/Yap-<version>.dmg
 ```
 
-The pytest suite (`backend/tests/test_tts.py`) is the robustness net: short /
-long (10x README ~44k chars) / huge-single-paragraph / unicode+emoji / code /
-URLs / punctuation-only / multi-voice / WAV export / provider load. Synthesis
-tests skip automatically if model files are absent.
-
-**The heaviest cases are marked `slow` and are OFF by default.** The default set
-covers the pure logic, single- and multi-chunk Kokoro synthesis, WAV export and
-the stream contract. It does **not** touch the Pocket engine, the CoreML
-provider, or the non-English voice families — `--runslow` is the only thing that
-runs those, so treat a green default run as silence about them, not a pass. Run
-it before cutting a release, and whenever you touch synthesis, chunking, the
-Pocket engine or the provider path. Which cases, and why each:
-`backend/conftest.py`.
-
-What "validated" means here, in order of confidence:
-
-1. `swift build` (and `-c release`) compiles clean — no warnings.
-2. `--selftest` prints `ALL PASS` (covers the cleanup pipeline + profiles).
-3. Backend endpoints answer: `curl localhost:8766/health` reports
-   `model_loaded: true`; `/synthesize` streams non-empty PCM; `?format=wav`
-   produces a playable file (`ffprobe` the duration).
-4. The bundled app cold-starts: wipe the venv, launch `/Applications/Yap.app`,
-   confirm it spawns its backend and `/health` goes green.
-
-**Audio output and GUI interactions (hotkey, capture, the Settings window) can't
-be verified headlessly.** State that plainly in any summary — don't claim a
-read-aloud works end to end when only the byte path was checked. Capture needs
-Accessibility permission and a real focused app; audio needs an output device.
+- **The heaviest pytest cases are `slow` and OFF by default**, so a green default run says nothing about the Pocket engine, CoreML provider or non-English voices; run `--runslow` before a release and whenever you touch synthesis, chunking, Pocket or the provider path.
+- **`--uishot` opens every Settings pane on screen and takes focus**: run it only when the change touches the menu or a Settings pane.
+- "Validated" means, in order: `swift build` clean, `--selftest` `ALL PASS`, backend endpoints answer, the bundled app cold-starts.
+- **Audio output and GUI interactions (hotkey, capture, Settings window) can't be verified headlessly.** State that plainly in any summary and never claim a read-aloud works end to end when only the byte path was checked.
 
 ## Contributing / PRs
 
@@ -349,78 +158,22 @@ Review/merge follows the user-scope **`review-cycle`** skill. Project-specific o
 
 ## Local test builds (after every merge — standing)
 
-A merged code change is invisible to Lino until it's a running build on his Mac.
-So **after merging any code change, cut a fresh local build and install it** so
-he can test the actual behavior — don't leave him on the old bundle. This is the
-default, not a thing to ask about. (A public release — DMG + Homebrew — stays a
-separate, gated step; this is only the local install for testing.)
+**After merging any code change, cut a fresh local build and install it** so Lino
+can test the real behavior; this is the default, not a thing to ask about. A
+public release stays a separate, gated step. Why the naive recipe installs stale
+code: `docs/agent/local-builds.md`.
 
-**Use `scripts/install_local.sh` — do NOT hand-run build + ditto + open.** The
-naive recipe silently installs stale code and litters Launchpad with duplicate
-icons, because:
-
-- **`open` re-focuses a still-running old instance** instead of launching the new
-  bundle. `ditto`/`trash` swap the bundle on disk, but the old *process* keeps
-  running the old binary, so `open` (which matches by bundle id) just activates
-  it. You test 3-day-old code and wonder why your change isn't there. (This
-  actually bit us — a Jul-3 process survived under a replaced Jul-6 bundle.)
-- **The old backend keeps `:8766`**, so the new app reuses a stale sidecar.
-- **Every build leaves LaunchServices registrations** (the Trash copy, `dist/`,
-  `dist/dmg-stage/`), and Launchpad renders each as its own Yap icon.
-
-The script fixes all three deterministically: quit every running instance
-(SIGTERM → SIGKILL), free the backend port (only if it's our `server.py`), trash
-the old bundle, install + register the new one, launch it, then — as the final
-step, so nothing re-registers them — unregister every non-`/Applications` bundle
-and refresh the Dock. It verifies the running process is actually the new build.
-
-```bash
-bash scripts/install_local.sh              # build (release) + clean install + relaunch + verify
-bash scripts/install_local.sh --no-build   # reinstall the existing dist/Yap.app (skip the build)
-```
-
-**Do NOT bump the version for interim test builds** — only bump
-`CFBundleShortVersionString` + `CFBundleVersion` when cutting a public
-release/deploy. Burning a version number per throwaway build is churn; keep test
-builds on the current dev version and tell Lino verbally that it's fresh.
-
-Yap reads no Keychain items at all, so a re-signed build prompts for nothing.
-(TCC Accessibility/Mic grants bind to the stable "Yap Local Signing" cert, so those
-persist across rebuilds.)
+- **Use `scripts/install_local.sh`, never hand-run build + ditto + open** (`--no-build` reinstalls the existing `dist/Yap.app`). It quits old instances, frees the backend port, replaces the bundle, unregisters stray bundles and verifies the running process is the new build.
+- **Do NOT bump the version for interim test builds**; only a public release bumps `CFBundleShortVersionString` + `CFBundleVersion`.
+- Yap reads no Keychain items, so a re-signed build prompts for nothing.
 
 ## Releases
 
-Versioned in `app/Resources/Info.plist` (`CFBundleShortVersionString`).
-`make_dmg.sh` reads it for the DMG name. App is ad-hoc signed, not notarized.
-Three install paths exist (see README): Homebrew cask, DMG + `xattr -cr`,
-build-from-source.
+Versioned in `app/Resources/Info.plist`; ad-hoc signed, not notarized. Steps and
+details: `docs/agent/releases.md`.
 
-`scripts/release.sh` never writes to `main` of either repo. Two steps:
-
-```bash
-scripts/release.sh prepare X.Y.Z [--dry-run]   # branch release/vX.Y.Z in Yap AND the tap
-scripts/release.sh publish X.Y.Z [--yes] [--no-install] [--dry-run]
-```
-
-- **prepare** creates both branches with `worktree.sh`, bumps the version,
-  builds the DMG from the committed tree, bumps the cask (`version` + `sha256`),
-  and opens one PR in each repo. Merge the Yap PR with `pr merge --keep-worktree`:
-  publish needs its DMG (prepare refuses if `release/vX.Y.Z` already exists).
-- **publish** is the separate, owner-gated step. It refuses unless `origin/main`
-  carries the version with the exact tree the DMG was built from, the Yap PR is
-  merged, the tap PR's cask has the DMG's sha256, and the tap PR passes `pr merge --dry-run` (as `--self-reviewed`, since the tap is outside the reviewer's coverage). Then it tags that verified
-  commit, uploads the DMG, and merges the tap PR with `pr merge`. Last, it runs
-  `install_local.sh` from the release worktree, so this Mac runs the version it
-  just published; a local test build never carries the new number, and the update
-  check would otherwise offer the release it just shipped (`--no-install` skips
-  it; a failed reinstall only warns). Without `--yes` it only prints
-  the plan. If main moved after prepare, rerun prepare.
-
-Refresh an existing release's binary in place:
-`gh release upload vX.Y.Z dist/Yap-X.Y.Z.dmg --clobber`. The cask's
-`postflight` runs `xattr -cr`, so `brew install --cask latent-variable/tap/yap`
-installs with no Gatekeeper prompt; skipping the tap PR leaves brew users on
-the old version.
+- **`scripts/release.sh` never writes to `main` of either repo.** `prepare X.Y.Z` branches Yap and the tap and opens a PR in each (merge the Yap PR with `pr merge --keep-worktree`); `publish X.Y.Z` is the separate, owner-gated step and without `--yes` only prints the plan. If main moved after prepare, rerun prepare.
+- Refresh a release binary in place with `gh release upload vX.Y.Z dist/Yap-X.Y.Z.dmg --clobber`; skipping the tap PR leaves brew users on the old version.
 
 ## Acceleration (measured, not assumed)
 
@@ -439,32 +192,12 @@ as the implicit fallback so a CoreML session failure never hard-fails. If you
 
 ## Capture (the reliability gotcha)
 
-Default capture mode is **clipboard**, not Accessibility — AX selected-text is
-inconsistent across apps. The clipboard path saves the pasteboard, sends ⌘C
-(retried up to 3× with modifiers re-cleared, ~8ms key-hold — a single synthetic
-Copy is unreliable), and **only accepts text if `changeCount` actually
-advanced**, then restores the original clipboard. It must never return the
-pre-existing clipboard on a failed copy — that's what made Yap "read text I
-didn't select." `--selftest` covers the clipboard restore.
+Default capture mode is **clipboard**, not Accessibility. Full detail and the
+three `readSource` modes: `docs/agent/capture.md`. Rules:
 
-**`readSource` has three modes** (`Prefs.ReadSource`): `selection` (AX + ⌘C
-only, strict — keeps the no-stale-clipboard invariant), `clipboard` (reads the
-current clipboard directly, the no-Accessibility path), and **`auto`** (try the
-live selection, and if it comes back empty fall back to reading the clipboard).
-Auto exists for apps that expose **no** AX selection **and** block the synthetic
-⌘C — **iTerm and other terminals**. Retries can't help there (the Copy never
-lands), but iTerm's copy-on-select means the selection is already on the
-clipboard, so the fallback reads it. Tradeoff, documented in the UI + PRIVACY:
-in Auto, a read with nothing selected can speak a stale clipboard. `auto` and
-`selection` both need Accessibility; only `clipboard` needs none. These modes
-govern the **hotkey**. The menu's play button is a deliberate press, so it reads
-the selection (when Accessibility allows), else the clipboard, in every mode, and never refuses a repeat
-(`triggerRead(forced:)`; Lino, 2026-10-23).
-
-**In Auto, a ⌘C that never works in an app is skipped only for a fresh copy
-(waiting, or landing in 250 ms)** (Claude Code fullscreen), and **a refused read press shows a
-`Notice` that must never take focus.** Rules and why: `docs/ARCHITECTURE.md`,
-*Read pipeline*. Test: `--capturetest`.
+- **Accept clipboard text only if `changeCount` actually advanced**, then restore the original clipboard; never return the pre-existing clipboard on a failed copy (`--selftest` covers it).
+- `Prefs.ReadSource` modes `selection` (strict), `clipboard` (no Accessibility) and `auto` (selection, then clipboard fallback) govern the **hotkey**; the menu's play button reads the selection else the clipboard in every mode and never refuses a repeat (`triggerRead(forced:)`).
+- **In Auto, a ⌘C that never works in an app is skipped only for a fresh copy, and a refused read press shows a `Notice` that must never take focus.** Rules and why: `docs/ARCHITECTURE.md`, *Read pipeline*. Test: `--capturetest`.
 
 ## Services menu ("Read with Yap")
 
@@ -479,62 +212,28 @@ won't appear.
 
 ## Model management (Models tab)
 
-Users can delete/re-download each engine from Settings ▸ Models. Two invariants
-an agent must keep:
+Users can delete/re-download each engine from Settings ▸ Models. Detail:
+`docs/agent/model-management.md`. Rules:
 
-- **Ownership.** Delete is only safe when the app spawned the backend
-  (`BackendManager.ownsProcess`). It can't replace a *reused* server, so deletion
-  is hidden/guarded otherwise. Deletes `stopAndWait()` the process (release file
-  handles) → remove files → `start()`.
-- **Readiness ≠ Kokoro.** `ready` = Kokoro loaded **or** HD on disk, so deleting
-  one model doesn't make the backend look dead and `waitForHealth()` doesn't spin
-  60s. Kokoro presence is `kokoroFilesPresent` (from `/health`), tracked
-  separately from `ready`. After re-downloading Kokoro the running (model-less)
-  sidecar must be **restarted**, not just `start()`ed, to load the new files.
-  `AppState` does that on the downloader's `done`, whoever started it (launch,
-  a read, Settings), so it works with the Settings window closed.
-- **No voice at all means fetch Kokoro.** With neither Kokoro files nor Pocket
-  on disk, launch (and a read pressed then) starts the download
-  (`downloadVoiceIfMissing`). Decide from disk (`kokoroFilesOnDisk`,
-  `hdInstalledOnDisk`), never `modelsPresent`/`hdInstalled`: those read false
-  until the backend answers. Pocket installed = leave Kokoro alone, the user may
-  have deleted it on purpose. `--firstrun` checks the whole path.
+- **Delete only when the app spawned the backend** (`BackendManager.ownsProcess`): `stopAndWait()` → remove files → `start()`.
+- **Readiness ≠ Kokoro** (`ready` = Kokoro loaded or HD on disk; Kokoro presence is `kokoroFilesPresent`); after re-downloading Kokoro the sidecar must be **restarted**, not just `start()`ed.
+- **No voice at all means fetch Kokoro** (`downloadVoiceIfMissing`); decide from disk (`kokoroFilesOnDisk`, `hdInstalledOnDisk`), never `modelsPresent`/`hdInstalled`. Pocket installed = leave Kokoro alone (`--firstrun`).
 <!-- canon-override: destructive filesystem commands (use trash, not rm) — a user
      pressing Delete in Settings to reclaim ~1.2 GB gets nothing back if it goes to
      the Trash, and every byte is re-downloadable. Applies ONLY to the model/engine
      deletes below, never to how an agent deletes files. (Lino, 2026-08-30) -->
-- **Model deletes are REAL deletes, not the Trash**, and the paths are validated
-  first (`AppState.isDeletableAppSupportDir`). Guarding stops the mistake;
-  recoverability was deliberately traded away because the button exists to free
-  disk. Don't "fix" this back to `trashItem`.
-- Deleting HD removes `hd-packages` **and `pocket-weights/`** (the cloning weights
-  are engine data, and leaving 209 MB behind is the disk the user was reclaiming).
-  **Cloned voices (`hd-voices`) are kept** — those are the user's own recordings,
-  and nothing can re-download them. Falls back to the Kokoro engine.
+- **Model deletes are REAL deletes, not the Trash**, and the paths are validated first (`AppState.isDeletableAppSupportDir`). Don't "fix" this back to `trashItem`.
+- Deleting HD removes `hd-packages` **and `pocket-weights/`** but **keeps cloned voices (`hd-voices`)**, the user's own recordings; falls back to the Kokoro engine.
 
 ## Menu-bar UI (the layout-loop gotcha)
 
-The menu is a `MenuBarExtra` with `.menuBarExtraStyle(.window)` — a real SwiftUI
-view tree (`MenuContent`), not an `NSMenu`. That style **auto-sizes the popover
-window to its content**, and if any subview reports a size that never settles,
-CoreAnimation re-lays-the-whole-menu-out every display cycle in a self-sustaining
-loop (`MenuBarExtraLayout.sizeThatFits` back-to-back). It pins the main thread —
-seen as sustained idle CPU + a laggy menu-bar icon that worsens with use — even
-with the popover closed, once it's been opened once. Diagnose with
-`sample <pid>`; the tell is `DriverCore::continueProcessing → CA::Transaction::commit
-→ NSHostingView.layout → MenuBarExtraLayout.sizeThatFits`.
+The menu is a `MenuBarExtra` `.window` view tree (`MenuContent`) that auto-sizes;
+a subview whose size never settles pins the main thread. Diagnosis and the tell:
+`docs/agent/menu-bar-ui.md`. Rules:
 
-Rules for `MenuContent` and anything it shows:
-- **No `ScrollView` and no `.textSelection(.enabled)` in the menu content.** Those
-  are the documented offenders — they renegotiate size and never converge here.
-  `LastResultCard` deliberately uses a fixed-height, line-limited, truncated
-  `Text` (Copy button for the full text) for exactly this reason. Don't "restore"
-  scroll/selection.
-- Keep subview sizes deterministic; a fixed `.frame(height:)` beats a
-  content-dependent `maxHeight` when in doubt.
-- Don't fire `@Published` writes on a timer unconditionally — assigning even an
-  unchanged value triggers `objectWillChange` and re-renders the whole menu. The
-  `axTrusted` poll guards on an actual change for this reason.
+- **No `ScrollView` and no `.textSelection(.enabled)` in the menu content**; `LastResultCard` stays a fixed-height truncated `Text`. Don't "restore" scroll/selection.
+- Keep subview sizes deterministic (a fixed `.frame(height:)` beats a content-dependent `maxHeight`).
+- Don't fire `@Published` writes on a timer unconditionally; guard on an actual change (as the `axTrusted` poll does).
 
 ## Standing constraints
 
