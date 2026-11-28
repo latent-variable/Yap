@@ -62,7 +62,7 @@ Full detail, mechanisms and measurements: `docs/agent/engines.md`. Rules:
 - **The audio engine is parked when idle:** `AudioPlayer.stop()` calls `engine.stop()`, and `start()` throws on failure (test `--selftest` "engine parks when idle").
 - **The read stream is backpressured; keep it that way** (`AppState.streamGate` -> `AudioPlayer.gate`, test `--backpressure`), and **the server must hold the connection open for the whole read**: keep `KEEP_ALIVE` in `server.py` (tests `--tailtest`, `TestKeepAlive`).
 - @Published writes from the audio-stream callback **must** hop to the main actor (`Task { @MainActor in … }`).
-- **CLI probes that park the run loop run from `YapMain`, not the app delegate** (`--pipetest`, `--backpressure`, `--tailtest`, `--providertest`, `--firstrun`, `--hudtest`).
+- **CLI probes that park the run loop run from `YapMain`, not the app delegate** (`--pipetest`, `--backpressure`, `--tailtest`, `--providertest`, `--firstrun`; `--hudtest` ends in `NSApplication.run()` instead).
 - Internal Swift identifiers keep the `hd*` prefix (`hdVoice`, `hdInstalled`, `installHD`); they denote the Pocket engine.
 
 ## Ears (dictation — STT, in-app, no backend)
