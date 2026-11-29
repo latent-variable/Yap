@@ -63,7 +63,6 @@ struct HTTPResponse: Sendable {
         case 405: return "Method Not Allowed"
         case 408: return "Request Timeout"
         case 409: return "Conflict"
-        case 411: return "Length Required"
         case 413: return "Payload Too Large"
         case 417: return "Expectation Failed"
         case 429: return "Too Many Requests"
