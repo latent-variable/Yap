@@ -68,8 +68,25 @@ if [[ "$mode" != "--full" ]]; then
     # Kept in the git dir, overwritten each run: nothing to clean up.
     semgrepignore="$(git rev-parse --absolute-git-dir)/semgrepignore.base" || fail "could not find the git dir"
     { git show "$base:.semgrepignore" 2>/dev/null || true; } > "$semgrepignore" || fail "could not read $base_ref's .semgrepignore"
+    # The scan of every tracked file obeys the BRANCH's .semgrepignore, so a file the
+    # branch newly ignores, changed or not, would drop out of that scan and of every
+    # weekly one after the merge. Each file the branch's .semgrepignore matches joins
+    # the list; the filter below names it to Semgrep unless main's ignored it already.
+    branch_ignore="$PWD/.semgrepignore"
+    if [[ -f "$branch_ignore" ]]; then
+      tree="$(git "${q[@]}" ls-files --cached --others --exclude-standard)" || fail "could not list the tree"
+      verdicts="$(git "${q[@]}" -c core.excludesFile="$branch_ignore" check-ignore --no-index -v --stdin <<<"$tree")" \
+        || [[ $? -eq 1 ]] || fail "could not apply the branch's .semgrepignore"
+      hidden=""
+      while IFS= read -r line; do
+        [[ "$line" == "$branch_ignore:"* ]] && hidden+="${line#*$'\t'}"$'\n'
+      done <<<"$verdicts"
+      candidates="$(printf '%s\n%s\n' "$candidates" "$hidden" | sed '/^$/d' | LC_ALL=C sort -u)" || fail "could not merge the file lists"
+    fi
   fi
   if [[ "$mode" == gate || "$mode" == --targets ]] && [[ -n "$candidates" ]]; then
+    root="$(pwd -P)"; seen=$'\x1f'
+    add() { [[ "$seen" == *$'\x1f'"$1"$'\x1f'* ]] && return 0; seen+="$1"$'\x1f'; targets+=("$1"); }
     [[ "$candidates" == *'"'* ]] && fail "a changed path has characters git quotes; run with --full"
     # check-ignore -v -n prints every path, prefixed by the ignore file whose pattern
     # matched it (nothing when none did). Exit 1 means none matched, which is fine.
@@ -80,9 +97,16 @@ if [[ "$mode" != "--full" ]]; then
       [[ "$line" == "$semgrepignore:"* ]] && continue
       f="${line#*$'\t'}"
       # ./ so a file named like an option (-x.js) is read as a path.
-      # A symlink is skipped: semgrep rejects one as a target and exits non-zero
-      # with no output, and the file it points at is scanned on its own.
-      [[ -f "$f" && ! -L "$f" ]] && targets+=("./$f")
+      # Semgrep rejects a symlink as a target (non-zero, no output), so the file a
+      # changed link points at is scanned in its place, whatever .semgrepignore says
+      # of it: the link put that code in scope. A link out of the repo, or to
+      # nothing, has no content this branch can change.
+      if [[ -L "$f" ]]; then
+        t="$(realpath "$f" 2>/dev/null)" || continue
+        [[ "$t" == "$root/"* && -f "$t" ]] && add "./${t#"$root/"}"
+        continue
+      fi
+      [[ -f "$f" ]] && add "./$f"
     done <<<"$verdicts"
   fi
 fi
@@ -98,8 +122,16 @@ done
 
 status=0
 rules=(--config p/javascript --config p/typescript --config p/nodejs --config p/react
-       --config p/expressjs --config p/jwt --config p/python
-       --config p/swift)   # Yap: the app is Swift (only 2 rules in that pack, 2026-10)
+       --config p/expressjs --config p/jwt --config p/python)
+# A repo adds rulesets for its own languages in .semgrep-rulesets, one config per line
+# (p/swift), so its copy of this script stays the template's and can be updated.
+# Adding only: nothing there can take a rule above away.
+if [[ -f .semgrep-rulesets ]]; then
+  while IFS= read -r r || [[ -n "$r" ]]; do
+    r="${r%%#*}"; r="${r//[[:space:]]/}"
+    [[ -n "$r" ]] && rules+=(--config "$r")
+  done < .semgrep-rulesets
+fi
 if [[ "$mode" == "--full" ]] || (( also_full )); then
   echo "▶ semgrep (every tracked file)"
   semgrep scan --metrics=off --error --quiet "${rules[@]}" . || status=1
