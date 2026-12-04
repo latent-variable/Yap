@@ -41,6 +41,7 @@ if [[ -z "$base" ]]; then
 fi
 
 targets=()
+also_full=0
 if [[ "$mode" != "--full" ]]; then
   # Changed against the merge base (committed, staged, unstaged; deletions dropped),
   # plus untracked files git does not ignore, minus what .semgrepignore names.
@@ -52,17 +53,26 @@ if [[ "$mode" != "--full" ]]; then
   untracked="$(git "${q[@]}" ls-files --others --exclude-standard)" || fail "could not list untracked files"
   candidates="$(printf '%s\n%s\n' "$changed" "$untracked" | sed '/^$/d' | LC_ALL=C sort -u)" || fail "could not merge the file lists"
   # A branch that edits or deletes .semgrepignore may bring files nobody changed
-  # into scope. (candidates drops deletions, so ask git about the file itself.)
+  # into scope, so the whole tree is scanned too. And it may take files OUT of scope,
+  # its own new code included, so the changed files are filtered through the BASE's
+  # .semgrepignore and named to Semgrep (a named file bypasses .semgrepignore).
+  # (candidates drops deletions, so ask git about the file itself.)
+  semgrepignore="$PWD/.semgrepignore"
   ignore_changed="$(git diff --name-only "$base" -- .semgrepignore)" || fail "could not diff .semgrepignore"
+  # A new .semgrepignore nobody has added yet is a change too, and git diff does not see it.
+  ignore_new="$(git ls-files --others --exclude-standard -- .semgrepignore)" || fail "could not list .semgrepignore"
+  ignore_changed+="$ignore_new"
   if [[ -n "$ignore_changed" && "$mode" == gate ]]; then
-    echo "▶ .semgrepignore changed on this branch: scanning every tracked file"
-    mode=--full
+    echo "▶ .semgrepignore changed on this branch: scanning every tracked file, and the changed files under $base_ref's .semgrepignore"
+    also_full=1
+    # Kept in the git dir, overwritten each run: nothing to clean up.
+    semgrepignore="$(git rev-parse --absolute-git-dir)/semgrepignore.base" || fail "could not find the git dir"
+    { git show "$base:.semgrepignore" 2>/dev/null || true; } > "$semgrepignore" || fail "could not read $base_ref's .semgrepignore"
   fi
   if [[ "$mode" == gate || "$mode" == --targets ]] && [[ -n "$candidates" ]]; then
     [[ "$candidates" == *'"'* ]] && fail "a changed path has characters git quotes; run with --full"
     # check-ignore -v -n prints every path, prefixed by the ignore file whose pattern
     # matched it (nothing when none did). Exit 1 means none matched, which is fine.
-    semgrepignore="$PWD/.semgrepignore"
     verdicts="$(git "${q[@]}" -c core.excludesFile="$semgrepignore" check-ignore --no-index -v -n --stdin <<<"$candidates")" \
       || [[ $? -eq 1 ]] || fail "could not apply .semgrepignore"
     [[ "$(wc -l <<<"$verdicts")" -eq "$(wc -l <<<"$candidates")" ]] || fail "the ignore filter lost paths"
@@ -90,9 +100,12 @@ status=0
 rules=(--config p/javascript --config p/typescript --config p/nodejs --config p/react
        --config p/expressjs --config p/jwt --config p/python
        --config p/swift)   # Yap: the app is Swift (only 2 rules in that pack, 2026-10)
-if [[ "$mode" == "--full" ]]; then
+if [[ "$mode" == "--full" ]] || (( also_full )); then
   echo "▶ semgrep (every tracked file)"
   semgrep scan --metrics=off --error --quiet "${rules[@]}" . || status=1
+fi
+if [[ "$mode" == "--full" ]]; then
+  :
 elif (( ${#targets[@]} )); then
   echo "▶ semgrep (${#targets[@]} changed files)"
   semgrep scan --metrics=off --error --quiet "${rules[@]}" "${targets[@]}" || status=1
