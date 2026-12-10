@@ -225,9 +225,10 @@ espeakng-loader==0.2.4 \
 fastapi==0.162.0 \
     --hash=sha256:3785963de305dd09912426cb81f2d230fce98ab3521cdfe97265c8d14983128c
     # via pocket-tts
-filelock==4.2.9 \
-    --hash=sha256:a379c50a729e5b68c8519a4d26489f755d9769960a236ecd838190e2a78db2e9
+filelock==4.4.2 \
+    --hash=sha256:6387bd4d45630542a034e393a66e014c9b65a31c5f384b8bdbe383084d9ff55d
     # via
+    #   -r backend/requirements-pocket.in
     #   huggingface-hub
     #   torch
 flatbuffers==25.12.19 \
