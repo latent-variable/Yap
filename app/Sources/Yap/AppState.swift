@@ -118,11 +118,25 @@ final class AppState: ObservableObject {
     /// The voice a first-time Pocket switch lands on. Prefer **Eve** (catalog,
     /// en) — the nicest-sounding default — then any other usable catalog voice,
     /// then whatever's first. Never a cloned ref (403s unless cloning is loaded).
-    static let preferredPocketVoice = "eve"
+    nonisolated static let preferredPocketVoice = "eve"
     var defaultPocketVoiceId: String? {
-        hdVoices.first(where: { $0.id == Self.preferredPocketVoice && $0.needs_cloning != true })?.id
-            ?? hdVoices.first(where: { $0.needs_cloning != true })?.id
-            ?? hdVoices.first?.id
+        Self.defaultPocketVoice(in: hdVoices)
+    }
+
+    nonisolated static func defaultPocketVoice(in vs: [VoiceInfo]) -> String? {
+        vs.first(where: { $0.id == preferredPocketVoice && $0.needs_cloning != true })?.id
+            ?? vs.first(where: { $0.needs_cloning != true })?.id
+            ?? vs.first?.id
+    }
+
+    /// Where the Pocket selection lands once the voice `id` is deleted. A deleted
+    /// voice that was selected must not stay selected: its file is gone, so every
+    /// read off it is a 400. It moves to the catalog default, excluding `id`, or to
+    /// "" when nothing else is left (`refreshHD()` then leaves it for the user).
+    /// Any other selection is kept as it is.
+    nonisolated static func selection(afterDeleting id: String, current: String, voices: [VoiceInfo]) -> String {
+        guard current == id else { return current }
+        return defaultPocketVoice(in: voices.filter { $0.id != id }) ?? ""
     }
 
     let prefs = Prefs.shared
@@ -1354,6 +1368,10 @@ final class AppState: ObservableObject {
     /// recording, the one thing here nothing can download again.
     func deleteHDVoice(_ id: String) {
         try? FileManager.default.trashItem(at: hdVoicesDir.appending(path: "\(id).wav"), resultingItemURL: nil)
+        // Demote here, not in refreshHD(): once the file is gone the id is no longer
+        // listed, so refreshHD's cloned-selection guard can never see it.
+        let after = Self.selection(afterDeleting: id, current: prefs.hdVoice, voices: hdVoices)
+        if after != prefs.hdVoice { prefs.hdVoice = after }
         refreshHD()
     }
 
