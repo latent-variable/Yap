@@ -302,6 +302,10 @@ final class DictationController: ObservableObject {
         }.value
         var stopError: String?
         if case .error(let m) = dictation.state { stopError = m; dictation.clearError() }
+        // The caller may have hung up (or listening was turned off) during the final
+        // pass, after the wait loop ended. This task is the caller's again here, so
+        // Task.isCancelled is the hang-up: drop the words, never paste or record them.
+        if Task.isCancelled || !Prefs.shared.agentListenEnabled { discard = true }
         if discard {
             abandon()
             return .success(AgentListenResult(text: "", reason: "stopped", seconds: elapsed, inserted: false))
