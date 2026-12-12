@@ -854,6 +854,22 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Drain a read for as long as its generation remains current. Playback
+    /// status can be changed by unrelated work while audio is still queued, so
+    /// it must not decide whether this read gets its completion callback.
+    static func drainRead(
+        generationIsCurrent: @MainActor () -> Bool,
+        audioHasQueued: @MainActor () -> Bool,
+        onFinished: @MainActor () -> Void
+    ) async {
+        while generationIsCurrent() && audioHasQueued() {
+            // do/catch (not try?) so a cancellation breaks the drain instead
+            // of being swallowed and spinning against the generation check.
+            do { try await Task.sleep(nanoseconds: 150_000_000) } catch { break }
+        }
+        if generationIsCurrent() { onFinished() }
+    }
+
     /// Shared synth + playback path: ensure the backend is up, then stream the
     /// cleaned text for this generation. Used by both the hotkey and Services.
     ///
@@ -923,15 +939,10 @@ final class AppState: ObservableObject {
             guard gen == generation else { return }
             audio.flush()   // stream ended — play any sub-cushion remainder
             // drain
-            // Include .paused: pausing flips status away from .reading, and if the
-            // loop exited there'd be no task left to move to .idle when the
-            // resumed playback finishes (state would stick in .reading/.paused).
-            while gen == generation && audio.hasQueued && (status == .reading || status == .paused) {
-                // do/catch (not try?) so a cancellation breaks the drain instead
-                // of being swallowed and spinning to the generation check.
-                do { try await Task.sleep(nanoseconds: 150_000_000) } catch { break }
-            }
-            if gen == generation && (status == .reading || status == .paused) {
+            await Self.drainRead(
+                generationIsCurrent: { gen == self.generation },
+                audioHasQueued: { self.audio.hasQueued }
+            ) {
                 audio.stop()   // playback drained — park the audio engine (stop idle CPU spin)
                 status = .idle; playingText = ""; preparing = false
                 finishSpeak(speakID, .finished)
