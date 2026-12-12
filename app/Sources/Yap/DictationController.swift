@@ -188,9 +188,9 @@ final class DictationController: ObservableObject {
 
     /// Ask the running agent listen (if any) to end. False when there is none.
     @discardableResult
-    func stopAgentListen(reason: String = "stopped") -> Bool {
+    func stopAgentListen() -> Bool {
         guard let s = agentSession else { return false }
-        s.stopReason = s.stopReason ?? reason
+        s.stopReason = s.stopReason ?? "stopped"
         return true
     }
 
