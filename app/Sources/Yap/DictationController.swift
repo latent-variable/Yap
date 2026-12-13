@@ -174,6 +174,9 @@ final class DictationController: ObservableObject {
     /// (nil / false) always shows the HUD: the user must be able to SEE the mic is
     /// open, and no API parameter can turn that off.
     var simulatedCapture: ((Dictation) async throws -> Void)?
+    /// Probe-only (`--apitest`): hold model loading open without downloading the
+    /// real models, so cancellation of a waiting listen can be exercised.
+    var simulatedModelLoad: (() async -> Void)?
     var headless = false
     /// Probe-only (`--apitest`): receives the text instead of a real ⌘V, so the
     /// pasted path runs without touching the user's frontmost app or clipboard.
@@ -192,6 +195,14 @@ final class DictationController: ObservableObject {
         guard let s = agentSession else { return false }
         s.stopReason = s.stopReason ?? "stopped"
         return true
+    }
+
+    private func releaseAgentSession(_ session: AgentSession, abandon: Bool = false) {
+        guard agentSession === session else { return }
+        agentSession = nil
+        if abandon {
+            if !headless { hideHUD() } else { stopTargetTracking() }
+        }
     }
 
     /// Open dictation for an agent: HUD up, mic on, end on trailing silence, the
@@ -214,7 +225,7 @@ final class DictationController: ObservableObject {
         }
         let session = AgentSession(insert: insert)
         agentSession = session
-        defer { agentSession = nil }
+        defer { releaseAgentSession(session) }
         if case .error = dictation.state { dictation.clearError() }
 
         hudSession += 1
@@ -223,9 +234,17 @@ final class DictationController: ObservableObject {
         if !headless { showHUD() }
         if !headless { playChime(start: true) }
 
-        func abandon() { if !headless { hideHUD() } else { stopTargetTracking() } }
+        // Only while this session still owns the HUD: after a hang-up it may be someone else's.
+        func abandon() { releaseAgentSession(session, abandon: true) }
 
-        if !dictation.modelReady { await dictation.loadModelAwaiting(dictation.engineChoice) }
+        if !dictation.modelReady {
+            await withTaskCancellationHandler {
+                if let simulatedModelLoad { await simulatedModelLoad() }
+                else { await dictation.loadModelAwaiting(dictation.engineChoice) }
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.releaseAgentSession(session, abandon: true) }
+            }
+        }
         guard dictation.modelReady else {
             let why: String
             if case .error(let m) = dictation.state { why = m } else { why = "The dictation model is not available." }
