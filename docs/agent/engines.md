@@ -61,7 +61,8 @@ Key facts an agent must keep straight:
   removes, and never empties a clip it can't read. Measurements and the detector:
   `docs/ARCHITECTURE.md`.
 - Speed is applied at **playback** (AVAudioUnitTimePitch rate, live-adjustable),
-  not the backend — parity across engines. The player pre-buffers a 0.35s cushion
+  not the backend — parity across engines. A WAV export is rendered at 1.0x and
+  stretched offline by the same unit (`OfflineSpeed.swift`). The player pre-buffers a 0.35s cushion
   (both engines now; Pocket is fast enough not to need the old HD buffer logic).
 - Pocket is fast enough for the plain per-segment pipeline — the Chatterbox
   buffer-aware HD chunking (`merge_for_hd` + cost model) and its tools/tests were

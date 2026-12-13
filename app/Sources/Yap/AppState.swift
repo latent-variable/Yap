@@ -1389,9 +1389,15 @@ final class AppState: ObservableObject {
     func exportWAV() {
         let text = lastCleaned.isEmpty ? cleanedText(lastCaptured) : lastCleaned
         guard !text.isEmpty else { return }
+        let speed = prefs.speed
         Task {
-            guard let data = try? await backend.client.wav(text: text, voice: activeVoice, speed: prefs.speed,
-                                                           pauseScale: prefs.pauseScale, engine: prefs.engine) else {
+            // Same as a read: the backend synthesizes at 1.0 (speech AND pauses
+            // unscaled) and the speed is applied here with the player's time-stretch.
+            guard let raw = try? await backend.client.wav(text: text, voice: activeVoice, speed: 1.0,
+                                                          pauseScale: prefs.pauseScale, engine: prefs.engine),
+                  let data = try? await Task.detached(priority: .userInitiated, operation: {
+                      try OfflineSpeed.apply(speed: speed, toWAV: raw)
+                  }).value else {
                 status = .error("Export failed"); return
             }
             let panel = NSSavePanel()
