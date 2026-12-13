@@ -57,7 +57,8 @@ Full detail, mechanisms and measurements: `docs/agent/engines.md`. Rules:
 - Pocket deps are **not** in `requirements.txt`; they install on demand into `hd-packages/` from the hash lock `requirements-pocket.txt`. Both Python environments install only from hash locks: edit the `.in`, never the `.txt` (`backend/DEPENDENCIES.md`). Restart the backend after installing the engine or the cloning weights.
 - **A selected cloned voice must survive restart:** `refreshHD` demotes it only on the loaded `cloning` verdict, never `cloning_installed`, and never during lazy warm-up.
 - **Pocket output is trimmed in the engine** (`trim_padding`); it only removes and never empties a clip it can't read.
-- Speed is applied at **playback**, not in the backend.
+- Read speed is applied at **playback**; WAV export applies the selected speed
+  during Pocket synthesis and keeps its pauses scaled by speed.
 - **Only the active engine stays resident** (`POST /engines/{name}/unload`; the app offloads the inactive engine on switch, never mid-read, and skips Pocket when "Pre-load Pocket at launch" is on).
 - **The audio engine is parked when idle:** `AudioPlayer.stop()` calls `engine.stop()`, and `start()` throws on failure (test `--selftest` "engine parks when idle").
 - **The read stream is backpressured; keep it that way** (`AppState.streamGate` -> `AudioPlayer.gate`, test `--backpressure`), and **the server must hold the connection open for the whole read**: keep `KEEP_ALIVE` in `server.py` (tests `--tailtest`, `TestKeepAlive`).

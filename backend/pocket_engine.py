@@ -90,6 +90,62 @@ def trim_padding(a: np.ndarray, sr: int = SAMPLE_RATE,
     return a[start:end]
 
 
+def time_stretch(a: np.ndarray, rate: float) -> np.ndarray:
+    """Change duration without changing pitch, using a NumPy phase vocoder.
+
+    `rate` is the playback rate: values above 1 shorten the audio. The Pocket
+    playback stream passes 1.0 because its rate is applied by AVAudioUnitTimePitch;
+    WAV export passes the selected rate so the saved speech matches playback.
+    """
+    samples = np.asarray(a, dtype=np.float32)
+    if samples.size == 0 or rate == 1.0:
+        return samples
+
+    # Use a smaller FFT for short clips so the transform still has several
+    # analysis frames. Pocket utterances are normally long enough for 2048.
+    n_fft = min(2048, max(64, 1 << (samples.size.bit_length() - 1)))
+    hop = n_fft // 4
+    pad = n_fft // 2
+    padded = np.pad(samples, (pad, pad), mode="reflect" if samples.size > 1 else "edge")
+    frame_count = 1 + (padded.size - n_fft) // hop
+    frames = np.lib.stride_tricks.sliding_window_view(padded, n_fft)[::hop][:frame_count]
+    window = np.hanning(n_fft + 1)[:-1].astype(np.float32)
+    spectrum = np.fft.rfft(frames * window, axis=1).T
+
+    steps = np.arange(0, spectrum.shape[1] - 1, rate, dtype=np.float64)
+    bins = np.arange(spectrum.shape[0], dtype=np.float64)
+    phase_advance = 2.0 * np.pi * hop * bins / n_fft
+    phase = np.angle(spectrum[:, 0])
+    stretched = np.empty((spectrum.shape[0], steps.size), dtype=np.complex128)
+    for out_idx, step in enumerate(steps):
+        in_idx = int(step)
+        fraction = step - in_idx
+        left, right = spectrum[:, in_idx], spectrum[:, in_idx + 1]
+        magnitude = (1.0 - fraction) * np.abs(left) + fraction * np.abs(right)
+        delta = np.angle(right) - np.angle(left) - phase_advance
+        delta -= 2.0 * np.pi * np.round(delta / (2.0 * np.pi))
+        phase += phase_advance + delta
+        stretched[:, out_idx] = magnitude * np.exp(1j * phase)
+
+    out_frames = np.fft.irfft(stretched.T, n=n_fft, axis=1).astype(np.float32)
+    out_size = (out_frames.shape[0] - 1) * hop + n_fft
+    output = np.zeros(out_size, dtype=np.float32)
+    weight = np.zeros(out_size, dtype=np.float32)
+    for idx, frame in enumerate(out_frames):
+        start = idx * hop
+        output[start:start + n_fft] += frame * window
+        weight[start:start + n_fft] += window * window
+    valid = weight > 1e-8
+    output[valid] /= weight[valid]
+
+    start = pad
+    target_size = max(1, int(round(samples.size / rate)))
+    result = output[start:start + target_size]
+    if result.size < target_size:
+        result = np.pad(result, (0, target_size - result.size))
+    return result.astype(np.float32, copy=False)
+
+
 # Predefined catalog voices (the without-cloning model). Hardcoded so we can list
 # them before the model loads; mirrors pocket_tts _ORIGINS_OF_PREDEFINED_VOICES.
 # (lang lets the UI group non-English voices.)
@@ -522,8 +578,8 @@ class PocketEngine:
 
     def synth(self, text: str, voice: str, speed: float = 1.0) -> np.ndarray:
         """Speak `text` in `voice` (catalog name or reference-clip path). Returns
-        float32 @ 24kHz. Speed is applied at playback, not here (parity with the
-        other engines)."""
+        float32 @ 24kHz. Playback passes 1.0 and applies speed in the player;
+        WAV export applies its selected speed here."""
         if self.model is None and not self.load():
             raise RuntimeError(self.error or "Pocket engine not loaded")
         with self._lock:
@@ -540,7 +596,7 @@ class PocketEngine:
         # Strip the model's per-utterance padding before it reaches the caller,
         # so the segment gaps server.py inserts are the only silence between
         # sentences. See trim_padding().
-        return trim_padding(out)
+        return time_stretch(trim_padding(out), speed)
 
     def status(self) -> dict:
         return {

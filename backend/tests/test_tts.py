@@ -745,6 +745,34 @@ class TestExport:
             assert w.getnchannels() == 1
             assert w.getnframes() > 0
 
+    def test_pocket_wav_speed_changes_speech_duration_without_pitch(self, monkeypatch):
+        import server
+
+        class ToneModel:
+            def generate_audio(self, _state, _text):
+                t = np.arange(SAMPLE_RATE, dtype=np.float32) / SAMPLE_RATE
+                return np.sin(2 * np.pi * 440 * t)
+
+        monkeypatch.setattr(server.pk_engine, "model", ToneModel())
+        monkeypatch.setattr(server.pk_engine, "_state_for", lambda _voice: object())
+        response = server.synthesize(
+            server.SynthReq(text="One. Two.", voice="alba", speed=1.5,
+                            pause_scale=1.0, engine="pocket"),
+            format="wav",
+        )
+
+        with wave.open(io.BytesIO(response.body), "rb") as wav:
+            audio = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+
+        speech_frames = round(SAMPLE_RATE / 1.5)
+        pause_frames = int(SAMPLE_RATE * server.GAP_SENTENCE / 1.5)
+        assert audio.size == 2 * speech_frames + pause_frames
+
+        first_speech = audio[2_000:10_000].astype(np.float32)
+        spectrum = np.abs(np.fft.rfft(first_speech * np.hanning(first_speech.size)))
+        peak_hz = np.argmax(spectrum) * SAMPLE_RATE / first_speech.size
+        assert peak_hz == pytest.approx(440, abs=3)
+
 
 # ── connection lifetime ─────────────────────────────────────────────────────
 class TestKeepAlive:
