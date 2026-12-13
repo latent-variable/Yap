@@ -234,7 +234,8 @@ final class DictationController: ObservableObject {
         if !headless { showHUD() }
         if !headless { playChime(start: true) }
 
-        func abandon() { if !headless { hideHUD() } else { stopTargetTracking() } }
+        // Only while this session still owns the HUD: after a hang-up it may be someone else's.
+        func abandon() { releaseAgentSession(session, abandon: true) }
 
         if !dictation.modelReady {
             await withTaskCancellationHandler {
