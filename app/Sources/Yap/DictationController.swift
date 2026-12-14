@@ -150,9 +150,7 @@ final class DictationController: ObservableObject {
     /// One agent's open microphone. `stopReason` is how it ends early: the
     /// shortcut, or `POST /listen/stop`.
     final class AgentSession {
-        let insert: Bool
         var stopReason: String?
-        init(insert: Bool) { self.insert = insert }
     }
 
     struct AgentListenResult: Equatable {
@@ -223,7 +221,7 @@ final class DictationController: ObservableObject {
         if dictation.state == .loadingModel {
             return .failure(APIError(503, "model_loading", "The dictation model is still loading. Try again in a moment."))
         }
-        let session = AgentSession(insert: insert)
+        let session = AgentSession()
         agentSession = session
         defer { releaseAgentSession(session) }
         if case .error = dictation.state { dictation.clearError() }
