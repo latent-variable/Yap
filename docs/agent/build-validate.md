@@ -57,8 +57,8 @@ bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/capturetest.t
 # security gate (CI runs it on every PR: .github/workflows/security.yml)
 bash scripts/audit-deps.sh && bash scripts/audit-code.sh
 
-# pytest and httpx are test-only tools, deliberately outside the hash-locked runtime.
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install pytest httpx
+# install the hash-locked backend test tools into the development venv
+cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt
 # backend robustness suite — fast set (every code path, one cheap case each)
 cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
 # ...and the full net, incl. scale synthesis + Pocket/torch + CoreML (~17 min, pegs the CPU)

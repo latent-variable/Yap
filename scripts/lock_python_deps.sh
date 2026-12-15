@@ -33,7 +33,7 @@ export PIP_CONFIG_FILE=/dev/null PIP_INDEX_URL=https://pypi.org/simple
 cd "$ROOT"
 status=0
 CHECK_DIR="$(mktemp -d)"   # macOS clears its temp folder; nothing here is deleted
-for name in requirements requirements-pocket; do
+for name in requirements requirements-pocket requirements-test; do
   in="backend/$name.in" out="backend/$name.txt" target="backend/$name.txt"
   if [ "$MODE" = "--check" ]; then
     target="$CHECK_DIR/$name.txt"; cp "$out" "$target"

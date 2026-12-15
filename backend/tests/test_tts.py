@@ -1,7 +1,7 @@
 """Robustness + latency tests for the Yap backend.
 
 Run: cd backend && source <venv>/bin/activate
-     python -m pip install pytest httpx  # test-only; outside the hash-locked runtime
+     python -m pip install --require-hashes -r requirements-test.txt
      python -m pytest tests/ -v
 Requires the model files present (skips synthesis if missing).
 """

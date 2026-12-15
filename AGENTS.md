@@ -139,7 +139,7 @@ bash scripts/run_backend.sh                        # backend alone, :8766
 bash scripts/build_app.sh && open dist/Yap.app     # build and launch
 cd app && swift build && "$(swift build --show-bin-path)/Yap" --selftest
 bash scripts/audit-deps.sh && bash scripts/audit-code.sh   # security gate
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install pytest httpx  # test-only; outside the hash-locked runtime
+cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt
 cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
 ```
 
