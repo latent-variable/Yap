@@ -50,14 +50,4 @@ anyway.
   reason: the weights are CC-BY-4.0 and Yap mirrors them, so no account is
   involved.)
 
-Adding one starts in the backend: an `Engine` branch in `server.py` implementing
-`synth(text, voice, speed, lang) -> float32 ndarray @ 24 kHz`, a downloader entry
-for its weights, and a selector entry. The audio path needs nothing, because every
-engine speaks the same HTTP contract (int16 PCM stream). The Swift side is where
-the rest of the work is: `Prefs.engine` persists `"kokoro" | "pocket"` against a
-separate voice slot per engine (`voice` / `hdVoice`), and `AppState` branches on
-`"pocket"` by name throughout (`activeVoice`, `selectVoice`, `combinedVoices`, and
-the install / warm / offload paths). A third engine means generalizing that
-routing first.
-
 _Last reviewed: 2026-08-31._
