@@ -19,8 +19,9 @@ it touches, and why — so you don't have to take "private" on faith.
 - Don't trust the prose? It's 2026. Point your coding agent (Claude Code or
   similar) at this repo and let it confirm these claims, or read the source
   yourself. Start with [`TextCapture.swift`](../app/Sources/Yap/TextCapture.swift)
-  (capture) and [`server.py`](../backend/server.py) (the only thing that touches
-  the TTS model). Or build your own and use these binaries as a reference.
+  (capture), [`server.py`](../backend/server.py) (the TTS sidecar and Kokoro),
+  and [`pocket_engine.py`](../backend/pocket_engine.py) (Pocket TTS model loading
+  and synthesis). Or build your own and use these binaries as a reference.
 
 ## What goes over the network
 
