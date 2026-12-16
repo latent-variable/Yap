@@ -57,6 +57,7 @@ behind one int16-PCM contract.
 | Shared-secret authentication with the backend | `BackendAuth.swift` |
 | Release version check | `UpdateChecker.swift` |
 | One-time Parley → Yap state migration | `AppMigration.swift` |
+| Offline time-stretch applied to a WAV export | `OfflineSpeed.swift` |
 | File and stderr logging | `Logger.swift` |
 | Inference server (both engines) | `backend/server.py` |
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
