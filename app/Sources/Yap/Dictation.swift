@@ -263,7 +263,7 @@ final class Dictation: ObservableObject {
     }
     nonisolated(unsafe) static var captureOpener: ((Dictation) throws -> Void)?
 
-    func startListening() {
+    func startListening(shouldCapture: @escaping @MainActor () -> Bool = { true }) {
         // `starting` blocks a second press during the async permission window —
         // state stays .idle until the callback, so without this two quick presses
         // would each begin capture and orphan a pump.
@@ -288,6 +288,7 @@ final class Dictation: ObservableObject {
                 do {
                     try await manager.reset()
                     guard token == self.startToken else { return }   // cancelled during the reset
+                    guard shouldCapture() else { self.cancelStart(); return }
                     self.beginSession()
                     if let open = Dictation.captureOpener { try open(self) }
                     else { try self.beginCapture(into: manager) }
