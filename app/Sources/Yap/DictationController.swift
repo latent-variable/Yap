@@ -173,8 +173,8 @@ final class DictationController: ObservableObject {
     /// open, and no API parameter can turn that off.
     var simulatedCapture: ((Dictation) async throws -> Void)?
     /// Probe-only (`--apitest`): hold model loading open without downloading the
-    /// real models, so cancellation of a waiting listen can be exercised.
-    var simulatedModelLoad: (() async -> Void)?
+    /// real models, so startup behavior can be exercised deterministically.
+    var simulatedModelLoad: (() async -> Bool)?
     var headless = false
     /// Probe-only (`--apitest`): receives the text instead of a real ⌘V, so the
     /// pasted path runs without touching the user's frontmost app or clipboard.
@@ -235,28 +235,34 @@ final class DictationController: ObservableObject {
         // Only while this session still owns the HUD: after a hang-up it may be someone else's.
         func abandon() { releaseAgentSession(session, abandon: true) }
 
+        var simulatedModelReady = false
         if !dictation.modelReady {
-            await withTaskCancellationHandler {
-                if let simulatedModelLoad { await simulatedModelLoad() }
-                else { await dictation.loadModelAwaiting(dictation.engineChoice) }
+            simulatedModelReady = await withTaskCancellationHandler {
+                if let simulatedModelLoad { return await simulatedModelLoad() }
+                await dictation.loadModelAwaiting(dictation.engineChoice)
+                return false
             } onCancel: {
                 Task { @MainActor [weak self] in self?.releaseAgentSession(session, abandon: true) }
             }
         }
-        guard dictation.modelReady else {
+        // The setting can change while model loading is suspended.
+        if Task.isCancelled || session.stopReason != nil || !Prefs.shared.agentListenEnabled {
+            abandon()
+            return .success(AgentListenResult(text: "", reason: "stopped", seconds: 0, inserted: false))
+        }
+        guard dictation.modelReady || simulatedModelReady else {
             let why: String
             if case .error(let m) = dictation.state { why = m } else { why = "The dictation model is not available." }
             dictation.clearError(); abandon()
             return .failure(APIError(503, "model_unavailable", why))
         }
-        // Asked to stop (or hung up) while the model loaded: never open the mic.
-        if Task.isCancelled || session.stopReason != nil {
-            abandon()
-            return .success(AgentListenResult(text: "", reason: "stopped", seconds: 0, inserted: false))
-        }
         do {
             if let simulatedCapture { try await simulatedCapture(dictation) }
-            else { dictation.startListening() }
+            else {
+                dictation.startListening {
+                    Prefs.shared.agentListenEnabled && self.agentSession === session && session.stopReason == nil
+                }
+            }
         } catch {
             abandon()
             return .failure(APIError(500, "listen_failed", "Could not start the capture: \(error.localizedDescription)"))
@@ -268,7 +274,7 @@ final class DictationController: ObservableObject {
         while dictation.state != .listening {
             // Stopped or hung up while the mic is still coming up (often: the prompt is
             // open). Spend the start-up token now, so an "Allow" clicked later opens nothing.
-            if Task.isCancelled || session.stopReason != nil {
+            if Task.isCancelled || session.stopReason != nil || !Prefs.shared.agentListenEnabled {
                 dictation.cancelStart()
                 if dictation.state != .listening {
                     abandon()
