@@ -117,11 +117,6 @@ def split_sentences(text: str) -> list[str]:
     return out
 
 
-def chunk_text(text: str, max_chars: int = 320) -> list[str]:
-    """Paragraphs -> sentences -> length-capped chunks (text only)."""
-    return [seg for seg, _gap in segment_text(text, max_chars)]
-
-
 # Silence (seconds) inserted AFTER a segment, by the boundary it ends on. These
 # are what give speech its natural cadence instead of one run-on stream.
 GAP_SENTENCE = 0.18   # between sentences in the same line/paragraph

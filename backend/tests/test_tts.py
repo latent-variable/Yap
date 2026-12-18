@@ -12,7 +12,7 @@ import wave
 import numpy as np
 import pytest
 
-from server import (chunk_text, split_sentences, segment_text, speakable, Engine, SAMPLE_RATE,
+from server import (split_sentences, segment_text, speakable, Engine, SAMPLE_RATE,
                     resolve_provider, GAP_SENTENCE, GAP_LINE, GAP_PARAGRAPH,
                     hd_voice_path)
 from pocket_engine import PocketEngine
@@ -61,8 +61,8 @@ def test_voices_lists_only_clips_synthesis_can_resolve(tmp_path, monkeypatch):
     assert len(list(tmp_path.glob("*.wav"))) == 5
 
 
-def _seg_texts(text):
-    return [s for s, _g in segment_text(text)]
+def _seg_texts(text, max_chars=320):
+    return [s for s, _g in segment_text(text, max_chars)]
 
 
 class TestEspeakDataPath:
@@ -185,14 +185,14 @@ def engine():
 # ── chunking (pure, no model) ───────────────────────────────────────────────
 class TestChunking:
     def test_empty(self):
-        assert chunk_text("") == []
-        assert chunk_text("   \n\n  ") == []
+        assert _seg_texts("") == []
+        assert _seg_texts("   \n\n  ") == []
 
     def test_short(self):
-        assert chunk_text("Hello world.") == ["Hello world."]
+        assert _seg_texts("Hello world.") == ["Hello world."]
 
     def test_paragraph_split(self):
-        c = chunk_text("First para.\n\nSecond para.")
+        c = _seg_texts("First para.\n\nSecond para.")
         assert len(c) == 2
 
     def test_abbreviations_not_split(self):
@@ -218,18 +218,18 @@ class TestChunking:
 
     def test_long_sentence_hard_wrapped(self):
         long = "word " * 400  # ~2000 chars, no punctuation
-        chunks = chunk_text(long, max_chars=320)
+        chunks = _seg_texts(long, max_chars=320)
         assert all(len(c) <= 320 for c in chunks)
         assert len(chunks) > 1
 
     def test_chunk_cap_respected(self):
         text = ". ".join([f"Sentence number {i} here" for i in range(200)])
-        chunks = chunk_text(text, max_chars=320)
+        chunks = _seg_texts(text, max_chars=320)
         assert all(len(c) <= 320 for c in chunks)
 
     def test_no_degenerate_chunks(self):
         text = "Title\n\n```\ncode\n```\n\n---\n\nReal content here."
-        chunks = chunk_text(text)
+        chunks = _seg_texts(text)
         for c in chunks:
             assert c.strip(), "empty chunk leaked"
 
@@ -351,7 +351,7 @@ class TestSynth:
 class TestLongDocument:
     def stream(self, engine, text):
         """Mimic /synthesize streaming: chunk, synth each, time first chunk."""
-        chunks = chunk_text(text)
+        chunks = _seg_texts(text)
         t0 = time.time()
         first = None
         total = 0
