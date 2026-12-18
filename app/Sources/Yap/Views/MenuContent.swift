@@ -21,6 +21,13 @@ struct MenuContent: View {
 
     static let width: CGFloat = 320
 
+    /// The setup pill replaces the status pill, so it may only show when no
+    /// engine can speak. Kokoro alone is the wrong test: with Pocket installed
+    /// and Kokoro deleted on purpose, Yap works and must show its real status.
+    static func showsSetupPill(modelsPresent: Bool, hdInstalled: Bool, preparing: Bool) -> Bool {
+        !modelsPresent && !hdInstalled && !preparing
+    }
+
     /// Open Settings and force it to the front, even when the app is an
     /// accessory (no dock icon) and the window is already buried behind others.
     private func showSettings() {
@@ -85,7 +92,9 @@ struct MenuContent: View {
                     .lineLimit(1).fixedSize()
             }
             Spacer(minLength: 6)
-            if !state.modelsPresent && !state.preparing {
+            if Self.showsSetupPill(modelsPresent: state.modelsPresent,
+                                   hdInstalled: state.hdInstalled,
+                                   preparing: state.preparing) {
                 Button {
                     // Land on the pane with the Download button, not the last one used.
                     UserDefaults.standard.set(SettingsTab.models.rawValue, forKey: "settingsPane")
