@@ -634,6 +634,7 @@ final class AppState: ObservableObject {
             lastWarningTime = now
             Log.write("read guard: capture identical to last read -> warn (possible wrong window)")
             refusePress("Same text as last read", idleAfter: 4)
+            startNextQueued()   // the line waited on this capture; don't strand it
             return
         }
         lastWarningTime = 0
@@ -649,6 +650,7 @@ final class AppState: ObservableObject {
                 Log.write("read aborted: no text captured (source=\(prefs.readSource.rawValue))")
                 refusePress("No text captured", idleAfter: 3)
             }
+            startNextQueued()   // the line waited on this capture; don't strand it
             return
         }
 
@@ -743,7 +745,10 @@ final class AppState: ObservableObject {
         }
         let id = nextSpeakID
         nextSpeakID += 1
-        let playing = status == .reading || status == .paused || activeSpeakID != nil
+        // .capturing counts as busy: a hotkey read is still capturing its
+        // selection and will read it, so a non-interrupting request must wait
+        // its turn rather than bump the generation and cancel that read.
+        let playing = status == .reading || status == .paused || status == .capturing || activeSpeakID != nil
         if !interrupt && playing {
             guard speakQueue.count < Self.maxSpeakQueue else {
                 return .failure(APIError(429, "queue_full", "Yap already has \(Self.maxSpeakQueue) requests waiting to be spoken."))
@@ -782,7 +787,8 @@ final class AppState: ObservableObject {
 
     /// The line advances when a read ends on its own. A stop empties it instead.
     private func startNextQueued() {
-        guard activeSpeakID == nil, status != .reading, status != .paused, !speakQueue.isEmpty else { return }
+        guard activeSpeakID == nil, status != .reading, status != .paused, status != .capturing,
+              !speakQueue.isEmpty else { return }
         beginSpeak(speakQueue.removeFirst(), keepQueue: true)
     }
 

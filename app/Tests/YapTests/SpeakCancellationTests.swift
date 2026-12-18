@@ -23,4 +23,18 @@ final class SpeakCancellationTests: XCTestCase {
         XCTAssertEqual(state.speakQueueCount, 0)
         XCTAssertEqual(state.lastCaptured, "Second request.", "The next queued read must start")
     }
+
+    @MainActor
+    func testNonInterruptingSpeakWaitsBehindCaptureInFlight() throws {
+        let state = AppState.shared
+        defer { state.stop() }
+
+        // A hotkey read is capturing its selection: no speak is active yet.
+        state.status = .capturing
+        let request = try state.speak("Agent request.", options: .init(clean: false), interrupt: false).get()
+
+        XCTAssertEqual(request.queuePosition, 1, "A capture in flight is a busy line; the request waits")
+        XCTAssertNotEqual(state.lastCaptured, "Agent request.", "The request must not start and cancel the user's read")
+        XCTAssertNil(state.speakOutcome(request.id))
+    }
 }
