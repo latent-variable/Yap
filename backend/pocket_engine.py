@@ -268,11 +268,20 @@ def ensure_cloning_weights_stream(allow_download: bool = True):
     """
     if cloning_weights_ready():
         return True
-    with _weights_lock:
+    # Adoption (allow_download=False) runs from load(), under the engine lock. An
+    # active download holds _weights_lock for the whole 209 MB, so waiting on it
+    # here would stall every catalog read and unload behind the fetch. Never queue
+    # behind a fetch for an adoption: a busy lock means a download is already
+    # producing the file, and the caller loads catalog-only meanwhile.
+    if not _weights_lock.acquire(blocking=allow_download):
+        return False
+    try:
         # Another caller may have finished while we waited for the lock.
         if cloning_weights_ready():
             return True
         return (yield from _fetch_and_verify(cloning_weights_path(), allow_download))
+    finally:
+        _weights_lock.release()
 
 
 def _fetch_and_verify(dest: Path, allow_download: bool):
