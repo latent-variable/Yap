@@ -1,4 +1,3 @@
 # Test-only dependencies for backend/tests. Install into the backend venv with
 # `python -m pip install --require-hashes -r requirements-test.txt`.
 pytest>=8.0
-httpx>=0.27
