@@ -603,6 +603,40 @@ class TestUnload:
         assert pocket_engine.cloning_weights_path().read_bytes() == payload
         assert not stale.exists()
 
+    def test_catalog_load_does_not_queue_behind_an_active_cloning_download(self, tmp_path, monkeypatch):
+        # Repro of issue #219: an install download holds _weights_lock for the whole
+        # 209 MB. A catalog load() must not wait for it (load runs adoption under the
+        # engine lock), so reads and unload stay responsive during a download.
+        import sys, threading, types, pocket_engine
+        monkeypatch.setattr(pocket_engine, "weights_dir", lambda: tmp_path)
+        monkeypatch.setattr(pocket_engine, "_legacy_hf_copy", lambda: None)
+        monkeypatch.setattr(pocket_engine, "_ensure_path", lambda: None)
+        monkeypatch.setattr(PocketEngine, "available", lambda self: True)
+
+        class FakeModel:
+            has_voice_cloning = False
+            def generate_audio(self, state, text): return np.zeros(10, dtype=np.float32)
+        class FakeTTS:
+            @staticmethod
+            def load_model(*a, **k): return FakeModel()
+        fake = types.ModuleType("pocket_tts")
+        fake.TTSModel = FakeTTS
+        monkeypatch.setitem(sys.modules, "pocket_tts", fake)
+
+        engine = PocketEngine()
+        result = {}
+        pocket_engine._weights_lock.acquire()          # a download is in flight
+        try:
+            t = threading.Thread(target=lambda: result.update(ok=engine.load()), daemon=True)
+            t.start()
+            t.join(timeout=5)
+            assert not t.is_alive(), "catalog load() queued behind the cloning download"
+        finally:
+            pocket_engine._weights_lock.release()
+        t.join(timeout=5)
+        assert result.get("ok") is True
+        assert engine.model is not None and engine.has_cloning is False
+
     def test_upgrade_adopts_the_old_install_without_network(self, tmp_path, monkeypatch):
         # The regression this PR exists to prevent, reintroduced by the PR itself:
         # an existing token-era user has the weights only in the HF cache, so on the
