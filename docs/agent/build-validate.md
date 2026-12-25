@@ -26,6 +26,8 @@ cd app && swift build && "$(swift build --show-bin-path)/Yap" --selftest
 # vs a full pass, real time. --legacy forces the full final pass (the control).
 "$(swift build --show-bin-path)/Yap" --dictbench speech.aiff
 "$(swift build --show-bin-path)/Yap" --dictstop speech.aiff [seconds] [--legacy]
+# Words and delay over recorded speech with known text (fetches 126 MB once):
+bash scripts/dictation_measure.sh [--delay] [--busy N] [--cut-start ms] [--verbose]
 # A fresh install, end to end: launch fetches Kokoro (~340 MB, real download),
 # the backend reloads it, the voice list fills. Needs an EMPTY fake home; it
 # refuses otherwise and runs its own sidecar on 18772.

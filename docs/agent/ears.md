@@ -40,3 +40,12 @@ model, or Retry in Settings ▸ Models can also request downloads while Dictatio
 is off. Deleted models download again at the next launch if Dictation is on.
 Models are cached in `~/Library/Application Support/FluidAudio/Models`.
 Dictation needs Microphone permission.
+
+## Measure before and after any change here
+
+`bash scripts/dictation_measure.sh` plays recorded speech with known text through
+the real session and reports word errors, words lost at the start, middle and end,
+and stop-to-text delay (`--delay`, one at a time; `--busy 4` for a loaded Mac). It
+opens no microphone, so mic start-up is not in it: `--cut-start <ms>` shows what a
+late mic costs, and the real figure is in `yap.log` (`dictation capture:`). Most of
+the errors left on clean speech are spelling variants (gage/gauge, colour/color).

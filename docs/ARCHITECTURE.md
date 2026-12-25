@@ -41,6 +41,7 @@ behind one int16-PCM contract.
 | Dictation hotkey, floating HUD, transcript stitching + orchestration | `DictationController.swift` |
 | Accurate stop-tail planning and overlap stitching (token timings, unique three-word seam) | `DictationTail.swift` |
 | Headless dictation probes (`--dictbench`, `--dictstop`, `--dictending`) | `DictationProbe.swift` |
+| Dictation measure: recorded speech with known text, scored (`--dictmeasure`) | `DictationMeasure.swift` |
 | HUD drag probe (`--hudtest`, real mouse events against the real panel) | `HUDProbe.swift` |
 | Read-button capture probe (`--readbuttontest`, Clipboard capture while Yap is frontmost, against TextEdit) | `ReadButtonProbe.swift` |
 | Copy-skip probe (`--capturetest`, Auto capture in an app where ⌘C copies nothing, against TextEdit; plus the notice) | `CaptureProbe.swift` |
@@ -156,6 +157,10 @@ resemble noise.
 Each stop logs `dictation stop: <path> in <ms> ms (<duration> of audio)`; paths
 include `final segment`, `final pass` and `live stream`. `--dictstop` reports the
 selected path and compares its words with a full-pass reference.
+A second line, `dictation capture:`, says how long after the press the mic opened,
+how loud the recording was, how much of it was speech, the word count, the mic, and
+why the live text was used when it was. A press that arrives mid-stop is logged as
+ignored. No dictated words are ever logged.
 
 Streaming ASR provides the low-latency transcript. The batch model loads in the background and supplies the rolling accurate preview and final transcript when ready; the HUD combines the preview with any newer streaming words.
 

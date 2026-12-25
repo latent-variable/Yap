@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 import FluidAudio
 
@@ -137,6 +138,13 @@ final class Dictation: ObservableObject {
     /// Probe control: reproduce the immediate mic cutoff.
     static var immediateStop = false
     private var captureGate: DictationCaptureGate?
+    /// For the log: when this session was asked for, when the mic was running, and
+    /// which mic. Words lost at the start are inside the first two.
+    private var pressedAt: Date?
+    private var micOpenAt: Date?
+    private var micName = ""
+    /// Why the last batch pass gave no text, for the log.
+    private var finalPassMiss = ""
     private(set) var lastStopCapturedFrames = 0
 
     var isListening: Bool { state == .listening }
@@ -263,7 +271,8 @@ final class Dictation: ObservableObject {
     }
     nonisolated(unsafe) static var captureOpener: ((Dictation) throws -> Void)?
 
-    func startListening(shouldCapture: @escaping @MainActor () -> Bool = { true }) {
+    /// `pressed`: when the user asked, so the log can say how much later the mic opened.
+    func startListening(pressed: Date = Date(), shouldCapture: @escaping @MainActor () -> Bool = { true }) {
         // `starting` blocks a second press during the async permission window —
         // state stays .idle until the callback, so without this two quick presses
         // would each begin capture and orphan a pump.
@@ -290,6 +299,7 @@ final class Dictation: ObservableObject {
                     guard token == self.startToken else { return }   // cancelled during the reset
                     guard shouldCapture() else { self.cancelStart(); return }
                     self.beginSession()
+                    self.pressedAt = pressed
                     if let open = Dictation.captureOpener { try open(self) }
                     else { try self.beginCapture(into: manager) }
                     self.sessionManager = manager   // bind for the whole session
@@ -363,6 +373,7 @@ final class Dictation: ObservableObject {
         await refineTask?.value
         refineTask = nil
         let tDecode = Date()
+        let levels = recorder.levels
         let recorded = recorder.drain()
         var accurate: String?
         var path = "final pass"
@@ -398,15 +409,51 @@ final class Dictation: ObservableObject {
                               lastStopPhases.window, lastStopPhases.pump, lastStopPhases.previewWait, lastStopPhases.decode,
                               passes.count, passes.last ?? 0, passes.max() ?? 0)
             Log.write("dictation stop: \(lastStop)")
+            logCapture(levels: levels, text: text, closed: tClosed, overflowed: overflowed, usedLive: path == "live stream")
             lastFinal = text
             partial = ""
             refined = ""
             state = .idle
             return text.isEmpty ? nil : text
         } catch {
+            Log.write("dictation failed: \(error.localizedDescription) (batch: \(finalPassMiss))")
             state = .error("Transcription failed: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// One line per dictation about the sound itself, so a miss can be told apart:
+    /// mic opened late, mic silent, too quiet, or heard and misread. No words in it.
+    private func logCapture(levels: [SpeechGate.Level], text: String, closed: Date, overflowed: Bool, usedLive: Bool) {
+        func after(_ d: Date?) -> String {
+            guard let pressedAt, let d else { return "?" }
+            return String(format: "%.0f", d.timeIntervalSince(pressedAt) * 1000)
+        }
+        let dbs = levels.map(\.db).sorted()
+        let peak = dbs.last ?? -120, floor = dbs.isEmpty ? -120 : dbs[dbs.count / 20]
+        let speech = SpeechGate.threshold(levels).map { th in
+            String(format: "%.1fs", Double(levels.filter { $0.db >= th }.count) / 100)
+        } ?? "unclear"
+        var line = "dictation capture: mic open \(after(micOpenAt)) ms after the press, first sound buffer \(after(captureGate?.firstWrite)) ms"
+        // Far less sound than time means the mic went away mid-dictation.
+        if let micOpenAt { line += String(format: "; %.1fs of sound in %.1fs", Double(levels.count) / 100, closed.timeIntervalSince(micOpenAt)) }
+        line += String(format: "; peak %.0f dB, room %.0f dB, speech ", peak, floor) + speech
+        line += "; \(DictationMeasure.words(text).count) words; \(Int(captureFormat?.sampleRate ?? 0)) Hz \(captureFormat?.channelCount ?? 0) ch, \(micName)"
+        if usedLive { line += "; live text used: " + (overflowed ? "over the recording limit" : finalPassMiss.isEmpty ? "no batch text" : finalPassMiss) }
+        Log.write(line)
+    }
+
+    /// The system's input device, by name.
+    private static func defaultInputName() -> String {
+        var id = AudioDeviceID(0), size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                           mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id) == noErr else { return "?" }
+        a.mSelector = kAudioObjectPropertyName
+        var name: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &name) == noErr, let name else { return "?" }
+        return name.takeRetainedValue() as String
     }
 
     /// Decode a recording or its final slice with the high-accuracy batch model.
@@ -418,16 +465,22 @@ final class Dictation: ObservableObject {
         // move mid-session.
         guard let finalASR,
               Dictation.batchModelUsable(loaded: finalVersionLoaded, session: sessionFinalVersion),
-              !buffers.isEmpty else { return nil }
+              !buffers.isEmpty else {
+            finalPassMiss = buffers.isEmpty ? "nothing recorded" : "batch model not ready"
+            return nil
+        }
         let combined = await Task.detached(priority: .userInitiated) {
             BufferQueue.concat(buffers, from: frame).map(SendableBufferBox.init)
         }.value
-        guard let combined = combined?.buffer else { return nil }
+        guard let combined = combined?.buffer else { finalPassMiss = "audio could not be joined"; return nil }
         do {
             var decoderState = TdtDecoderState.make(decoderLayers: await finalASR.decoderLayerCount)
             let result = try await finalASR.transcribe(combined, decoderState: &decoderState, language: nil)
-            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty { finalPassMiss = "batch heard no words" }
+            return text
         } catch {
+            finalPassMiss = "batch error: \(error.localizedDescription)"
             return nil
         }
     }
@@ -568,6 +621,10 @@ final class Dictation: ObservableObject {
         session += 1
         settled = nil
         previewPassMs = []
+        pressedAt = nil
+        micOpenAt = nil
+        micName = ""
+        finalPassMiss = ""
         captureGate?.close()
         captureGate = nil
         partial = ""
@@ -628,6 +685,8 @@ final class Dictation: ObservableObject {
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { buf, _ in feed(buf) }
         audio.prepare()
         try audio.start()
+        micOpenAt = Date()
+        micName = Self.defaultInputName()
         startPump(into: manager)
     }
 
@@ -852,6 +911,10 @@ final class DictationCaptureGate: @unchecked Sendable {
     private let lock = NSLock()
     private var open = true
     private var deadline: ContinuousClock.Instant?
+    private var firstWriteAt: Date?
+
+    /// When the first audio was admitted.
+    var firstWrite: Date? { lock.lock(); defer { lock.unlock() }; return firstWriteAt }
 
     /// The callback enforces the deadline even if the main actor is busy when
     /// the stop task's sleep ends. ASR load must not extend capture indefinitely.
@@ -865,6 +928,7 @@ final class DictationCaptureGate: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard open else { return false }
         if let deadline, ContinuousClock.now >= deadline { open = false; return false }
+        if firstWriteAt == nil { firstWriteAt = Date() }
         write()
         return true
     }
