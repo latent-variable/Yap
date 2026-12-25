@@ -285,13 +285,18 @@ enum DictationMeasure {
 
     private static func report(_ name: String, _ all: [Outcome], verbose: Bool) {
         guard !all.isEmpty else { return }
-        let s = all.map(\.score).reduce(Score(), +), v = all.map(\.ms).sorted()
-        func q(_ p: Double) -> Double { v[min(v.count - 1, Int(p * Double(v.count)))] }
+        let s = all.map(\.score).reduce(Score(), +)
+        // A session fed faster than real time has more to catch up on at the stop
+        // than a real one, so its delay means nothing and is not shown.
+        let live = Set(kinds.filter { $0.speed == 1 }.map(\.name))
+        let v = all.filter { live.contains($0.kind) }.map(\.ms).sorted()
+        func q(_ p: Double) -> String { v.isEmpty ? "    -" : String(format: "%5.0f", v[min(v.count - 1, Int(p * Double(v.count)))]) }
         let paths = Dictionary(grouping: all, by: { $0.stop.components(separatedBy: " in ").first ?? "?" }).mapValues(\.count)
         print(name.padding(toLength: 10, withPad: " ", startingAt: 0)
-              + String(format: "%3d %6d %5.1f  |       %5d  %6d %4d |        %5.0f %5.0f %5.0f | ",
+              + String(format: "%3d %6d %5.1f  |       %5d  %6d %4d |        ",
                        all.count, s.words, 100 * Double(s.errors) / Double(max(s.words, 1)),
-                       s.lostStart, s.lostMiddle, s.lostEnd, q(0.5), q(0.9), v.last ?? 0)
+                       s.lostStart, s.lostMiddle, s.lostEnd)
+              + "\(q(0.5)) \(q(0.9)) \(q(1)) | "
               + (name == "ALL" ? "" : paths.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
         for o in all where verbose && o.score.errors > 0 {
             print("   #\(o.index) \(o.stop)\n     said: \(o.said)\n     got:  \(o.got)")
