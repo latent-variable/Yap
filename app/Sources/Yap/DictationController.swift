@@ -140,13 +140,15 @@ final class DictationController: ObservableObject {
     /// dictation session has begun by then.
     func dismissHUDLater(after seconds: Double) {
         let scheduledBy = hudSession
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.hudSession == scheduledBy else { return }
-                self.delayedDismissals += 1
-                self.dictation.clearError()
-                self.hideHUD()
-            }
+        // A task, not `DispatchQueue.main` + `assumeIsolated`: under `dispatchMain()`
+        // (every headless probe) the main queue may run off the main thread, and that
+        // assertion then kills `--apitest` before its last checks.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+            guard let self, self.hudSession == scheduledBy else { return }
+            self.delayedDismissals += 1
+            self.dictation.clearError()
+            self.hideHUD()
         }
     }
 
