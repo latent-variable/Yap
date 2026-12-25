@@ -49,3 +49,7 @@ and stop-to-text delay (`--delay`, in real time; `--busy 4` for a loaded Mac). I
 opens no microphone, so mic start-up is not in it: `--cut-start <ms>` shows what a
 late mic costs, and the real figure is in `yap.log` (`dictation capture:`). Most of
 the errors left on clean speech are spelling variants (gage/gauge, colour/color).
+
+**Tried and left:** FluidAudio 0.18.8 (from 0.15.4), whose notes promise repaired
+gaps, scored no better here (1.7% against 1.6%, no lost words in either) and took
+the binary from 12 to 29 MB (2026-12-24). Measure again before bumping it.
