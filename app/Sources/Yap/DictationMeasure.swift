@@ -301,24 +301,34 @@ enum DictationMeasure {
                 for (n, (k, i)) in jobs.enumerated() where n % sh[1] == sh[0] {
                     let s = try session(k, index: i, chapters: chapters, cutStart: 0)
                     let rate = s.audio.format.sampleRate, end = s.lastWordEnd + Int(0.4 * rate)
-                    var tried = [0, 0], dropped = [0, 0], cuts: [String] = []
+                    var tried = [0, 0], alone = [0, 0], dropped = [0, 0], repairs = 0, worse = 0, cuts: [String] = []
                     for step in 0..<40 {
                         let f = Double(step) / 40
                         for mode in 0...1 {
                             let from = mode == 0 ? 0 : Int(f * Double(end - Int(7 * rate)))
                             let to = mode == 0 ? Int(8 * rate) + Int(f * Double(end - Int(8 * rate))) : end
                             guard let part = BufferQueue.concat([DictationProbe.prefix(s.audio, seconds: Double(to) / rate)], from: from) else { continue }
-                            var st = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
                             // Only utterances wholly inside the cut: a fragment at its edge
                             // would otherwise match some far-off word.
                             let inside = s.parts.filter { $0.from >= from && $0.to + Int(0.3 * rate) <= to }.flatMap(\.words)
                             guard !inside.isEmpty else { continue }
-                            let lost = longestLoss(said: inside, got: words(try await asr.transcribe(part, decoderState: &st, language: nil).text))
+                            let r = try await DictationHoles.transcribe(part, with: asr)
+                            let lost = longestLoss(said: inside, got: words(r.text))
                             tried[mode] += 1
+                            if longestLoss(said: inside, got: words(r.first)) >= 3 { alone[mode] += 1 }
+                            if r.filled > 0 {
+                                repairs += 1
+                                if score(said: s.said, got: words(r.text)).errors > score(said: s.said, got: words(r.first)).errors {
+                                    worse += 1
+                                    if ProcessInfo.processInfo.environment["YAP_SHOW"] != nil {
+                                        print("## \(k.name) \(i) \(Double(from) / rate)-\(Double(to) / rate)\n  first \(r.first)\n  fixed \(r.text)")
+                                    }
+                                }
+                            }
                             if lost >= 3 { dropped[mode] += 1; cuts.append(String(format: "%@%.1f-%.1f:%d", mode == 0 ? "g" : "t", Double(from) / rate, Double(to) / rate, lost)) }
                         }
                     }
-                    print("\(k.name) \(i) \(String(format: "%.0fs", Double(end) / rate)) grow \(dropped[0])/\(tried[0]) tail \(dropped[1])/\(tried[1]) \(cuts.prefix(14).joined(separator: " "))")
+                    print("\(k.name) \(i) \(String(format: "%.0fs", Double(end) / rate)) model grow \(alone[0]) tail \(alone[1]) repaired grow \(dropped[0])/\(tried[0]) tail \(dropped[1])/\(tried[1]) repairs \(repairs) worse \(worse) \(cuts.prefix(14).joined(separator: " "))")
                     fflush(stdout)
                 }
                 exit(0)

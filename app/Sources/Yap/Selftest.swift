@@ -286,6 +286,28 @@ enum Selftest {
                     previewText.replacingOccurrences(of: " eleven twelve thirteen fourteen fifteen sixteen", with: "") + " a b c d e f g h five six seven eight")
             checkBool("empty tail requires full pass", plan.finish("") == nil, true)
         }
+        // A phrase the model skipped: speech with no words against it.
+        func heard(_ text: String, at: Double, step: Double = 0.3) -> [DictationHoles.Word] {
+            DictationHoles.words(text.split(separator: " ").enumerated().map {
+                TokenTiming(token: " " + $0.element, tokenId: 0, startTime: at + Double($0.offset) * step,
+                            endTime: at + Double($0.offset + 1) * step, confidence: 1) })
+        }
+        let holed = heard("one two three", at: 0) + heard("eight nine", at: 3)
+        let loud = [Bool](repeating: true, count: 360)
+        let holes = DictationHoles.find(holed, loud: loud)
+        checkBool("speech with no words is one hole", holes.count == 1 && abs(holes[0].from - 0.9) < 0.01 && holes[0].to == 3, true)
+        checkBool("silence with no words is none", DictationHoles.find(holed, loud: loud.indices.map { $0 < 90 || $0 >= 300 }).isEmpty, true)
+        checkEq("the phrase goes in once, its neighbours not twice", DictationHoles.text(DictationHoles.fill(
+            holed, hole: holes[0], with: heard("three four five six seven eight", at: 0.85, step: 0.35))),
+            "one two three four five six seven eight nine")
+        checkEq("hearing only the neighbours again changes nothing", DictationHoles.text(DictationHoles.fill(
+            holed, hole: holes[0], with: heard("two three", at: 0.9))), "one two three eight nine")
+        let stretched = DictationHoles.words([(" exp", 0.0, 0.2), ("edition", 2.5, 2.7), (" would", 2.7, 3.0)].map {
+            TokenTiming(token: $0.0, tokenId: 0, startTime: $0.1, endTime: $0.2, confidence: 1) })
+        checkBool("a word stretched over a skipped phrase hides no hole",
+                  DictationHoles.find(stretched, loud: loud.prefix(300).map { $0 }).first?.to == 2.7, true)
+        checkBool("crossed times are put in order", DictationHoles.inOrder(
+            (heard("a", at: 1) + heard("b", at: 0.9)).flatMap(\.tokens)).map(\.startTime) == [1, 1], true)
         // A long dictation: the head moves up, and a second move keeps the first.
         let h1 = DictationTail.advance(nil, text: previewText, timings: timings, covered: 10, keep: 6)
         checkEq("a head joins what comes after it", DictationTail.join(h1, h1!.anchor.joined(separator: " ") + " more") ?? "",

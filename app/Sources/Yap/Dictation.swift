@@ -159,6 +159,8 @@ final class Dictation: ObservableObject {
     private var pressedAt: Date?
     private var micOpenAt: Date?
     private var micName = ""
+    /// Skipped phrases put back this session, previews included, for the log.
+    private var phrasesRepaired = 0
     /// Why the last batch pass gave no text, for the log.
     private var finalPassMiss = ""
     private(set) var lastStopCapturedFrames = 0
@@ -450,10 +452,10 @@ final class Dictation: ObservableObject {
             }
             if Prefs.shared.removeFillers { text = Fillers.clean(text) }
             let passes = previewPassMs
-            lastStop = String(format: "%@ in %.0f ms (%.1fs of audio; window %.0f, pump %.0f, preview wait %.0f, decode %.0f ms; %d preview passes, last %.0f, max %.0f ms)",
+            lastStop = String(format: "%@ in %.0f ms (%.1fs of audio; window %.0f, pump %.0f, preview wait %.0f, decode %.0f ms; %d preview passes, last %.0f, max %.0f ms; phrases repaired %d)",
                               path, Date().timeIntervalSince(t0) * 1000, Double(total) / rate,
                               lastStopPhases.window, lastStopPhases.pump, lastStopPhases.previewWait, lastStopPhases.decode,
-                              passes.count, passes.last ?? 0, passes.max() ?? 0)
+                              passes.count, passes.last ?? 0, passes.max() ?? 0, phrasesRepaired)
             Log.write("dictation stop: \(lastStop)")
             logCapture(levels: levels, text: text, closed: tClosed, overflowed: overflowed, usedLive: path == "live stream")
             lastFinal = text
@@ -520,9 +522,9 @@ final class Dictation: ObservableObject {
         }.value
         guard let combined = combined?.buffer else { finalPassMiss = "audio could not be joined"; return nil }
         do {
-            var decoderState = TdtDecoderState.make(decoderLayers: await finalASR.decoderLayerCount)
-            let result = try await finalASR.transcribe(combined, decoderState: &decoderState, language: nil)
-            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let result = try await DictationHoles.transcribe(combined, with: finalASR)
+            let text = result.text
+            if result.filled > 0 { phrasesRepaired += result.filled }
             if text.isEmpty { finalPassMiss = "batch heard no words" }
             return text
         } catch {
@@ -604,9 +606,8 @@ final class Dictation: ObservableObject {
                 return (BufferQueue.concat(s.buffers, from: Int(from * rate)).map(SendableBufferBox.init), s.frames)
             }.value
             guard let combined = snap.0?.buffer, session == mySession else { continue }
-            var decoderState = TdtDecoderState.make(decoderLayers: await finalASR.decoderLayerCount)
             let passStart = Date()
-            let result = try? await finalASR.transcribe(combined, decoderState: &decoderState, language: nil)
+            let result = try? await DictationHoles.transcribe(combined, with: finalASR)
             // This pass may finish after stop, even after the next session began:
             // only its own session may use it.
             guard session == mySession else { break }
@@ -614,7 +615,8 @@ final class Dictation: ObservableObject {
             lastFrames = snap.1
             nextDue = Date().addingTimeInterval(0.8)
             guard let result else { continue }
-            let txt = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if result.filled > 0 { phrasesRepaired += result.filled }
+            let txt = result.text
             // Recorded even when stop landed during the decode: stop may be waiting
             // on exactly this pass.
             guard let joined = DictationTail.join(head, txt) else {
@@ -622,7 +624,7 @@ final class Dictation: ObservableObject {
                 if let before = fallback { head = before; fallback = nil; lastFrames = 0 }
                 continue
             }
-            let timings = result.tokenTimings ?? []
+            let timings = result.timings
             settled = (txt, snap.1, timings, head)
             guard !Task.isCancelled, state == .listening else { break }
             if !joined.isEmpty { refined = joined }
@@ -683,6 +685,7 @@ final class Dictation: ObservableObject {
         session += 1
         settled = nil
         previewPassMs = []
+        phrasesRepaired = 0
         pressedAt = nil
         micOpenAt = nil
         micName = ""

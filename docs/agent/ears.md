@@ -50,6 +50,12 @@ opens no microphone, so mic start-up is not in it: `--cut-start <ms>` shows what
 late mic costs, and the real figure is in `yap.log` (`dictation capture:`). Most of
 the errors left on clean speech are spelling variants (gage/gauge, colour/color).
 
+**The model skips whole phrases**, silently, in about one decode in 70, depending only
+on where the decode starts: `--sweep` cuts the same speech at ~1,900 places to show it,
+since a single run rarely does. `DictationHoles` finds speech with no words against it
+and decodes that piece again: 27 skipped phrases became 2, and 2 of 51 repairs made the
+text worse (2026-12-24). `yap.log` counts them as `phrases repaired` on each stop.
+
 **Tried and left:** FluidAudio 0.18.8 (from 0.15.4), whose notes promise repaired
-gaps, scored no better here (1.7% against 1.6%, no lost words in either) and took
+gaps, scored no better on words (1.7% against 1.6%), still skipped 14 phrases in the sweep, and took
 the binary from 12 to 29 MB (2026-12-24). Measure again before bumping it.
