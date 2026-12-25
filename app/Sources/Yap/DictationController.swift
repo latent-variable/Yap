@@ -80,10 +80,14 @@ final class DictationController: ObservableObject {
             Task {
                 if !dictation.modelReady { await dictation.loadModelAwaiting(dictation.engineChoice) }
                 guard dictation.modelReady else { return }   // load failed; HUD shows error
+<<<<<<< HEAD
                 // The chime waits for the mic. Played first, it told people to speak
                 // while the mic was still opening (~170 ms, 50 of them the chime's own),
                 // and a word said straight away was lost.
                 dictation.startListening(pressed: pressed, onOpen: { self.playChime(start: true) })
+=======
+                dictation.startListening(pressed: pressed)
+>>>>>>> origin/main
             }
         case .listening:
             Task {
