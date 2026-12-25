@@ -43,6 +43,16 @@ final class WordPlaceTests: XCTestCase {
         XCTAssertFalse(t.word(at: 0.2)!!.rough)
     }
 
+    func testCRLFInTheTextKeepsEveryWordPlaceAndTheDividerLine() {
+        let sent = "a\r\nb\r\nc"
+        let spoken = Preprocess.clean(sent, options: Preprocess.options(for: .general), custom: [])
+        XCTAssertEqual(spoken, "a\nb\nc")
+        XCTAssertEqual(WordMap.places(of: spoken, in: sent).map { cut(sent, $0) }, ["a", "b", "c"])
+        XCTAssertEqual(WordMap.places(of: "a\r\nb\r\nc", in: sent).map { cut(sent, $0) }, ["a", "b", "c"], "the separator is two units, not one")
+        let divider = Preprocess.clean("A\r\n────────\r\nB", options: Preprocess.options(for: .general), custom: [])
+        XCTAssertEqual(divider, "A\nB", "a CR LF divider is isolated and dropped, as with LF")
+    }
+
     func testAWordWhoseTimeIsNotSureIsNeverReported() async throws {
         let words = "One two three four five six"
         let t = ReadTracker(sent: words, cleaned: words) { _, _ in [0.1, nil, 0.5, nil, nil, 2.9] }

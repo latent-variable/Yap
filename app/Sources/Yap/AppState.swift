@@ -748,7 +748,8 @@ final class AppState: ObservableObject {
         case .failure(let e): return .failure(e)
         case .success: break
         }
-        let cleaned = options.clean ? cleanedText(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `raw` stays as sent: the word places are offsets into it. What is spoken is LF-only.
+        let cleaned = options.clean ? cleanedText(raw) : Preprocess.normalizeLineEndings(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(APIError(400, "empty_text", "Nothing left to say after cleanup. Pass \"clean\": false to speak the text as written."))
         }
