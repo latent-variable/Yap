@@ -107,7 +107,7 @@ Pocket voice while cloning is not ready).
 | `engine` | `kokoro` or `pocket`; defaults to the user's engine |
 | `speed` | 0.25 to 4; defaults to the user's speed |
 | `pitch` | -6 to 4 semitones, at the same speed; defaults to the user's pitch |
-| `effect` | `heavy-machine` (big, metallic), `clean-machine` (smooth, synthetic), `worn-machine` (a cheap old speaker) or `radio` (a person on a worn ship's radio). Default none. Loudness stays about the same |
+| `effect` | `heavy-machine` (big, metallic), `clean-machine` (smooth, synthetic), `worn-machine` (a cheap old speaker), `clockwork` (thin, bright, ringing), `half-machine` (a person with a faint hum) or `radio` (a person on a worn ship's radio). Default none. Loudness stays about the same |
 | `interrupt` | default `true`: replace what is playing and empty the line. `false`: wait your turn (up to 20 waiting) |
 | `clean` | default `true`: the normal cleanup (links, markdown, your custom rules). `false`: speak the text as written |
 | `wait` | default `false`. `true`: respond only when this speech has finished or been stopped |

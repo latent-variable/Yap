@@ -9,6 +9,10 @@ enum VoiceEffect: String, CaseIterable {
     case cleanMachine = "clean-machine"
     /// A cheap old speaker in a work robot: coarse, boxy, mid-heavy.
     case wornMachine = "worn-machine"
+    /// A clockwork head: thin and bright, every word rings a small bell.
+    case clockwork
+    /// A person who is partly machine: their own voice, with a faint tuned hum beside it.
+    case halfMachine = "half-machine"
     /// A person over a worn ship's radio: narrow and a little driven.
     case radio
 
@@ -46,6 +50,15 @@ enum VoiceEffect: String, CaseIterable {
                    bands: [Band(type: .highPass, hz: 170), Band(type: .lowPass, hz: 5200),
                            Band(type: .parametric, hz: 900, octaves: 1, gain: 4)],
                    makeup: 8.9)
+        case .clockwork:
+            Recipe(distortion: [:], comb: Comb(ms: 1.25, feedback: 62, mix: 42),
+                   bands: [Band(type: .highPass, hz: 190), Band(type: .parametric, hz: 2400, octaves: 0.4, gain: 6),
+                           Band(type: .highShelf, hz: 5000, gain: 4)],
+                   makeup: 9.9)
+        case .halfMachine:
+            Recipe(distortion: [:], comb: Comb(ms: 3.1, feedback: 45, mix: 24),
+                   bands: [Band(type: .highPass, hz: 100), Band(type: .highShelf, hz: 4200, gain: 2)],
+                   makeup: 8.3)
         case .radio:
             Recipe(distortion: [kDistortionParam_CubicTerm: 3, kDistortionParam_PolynomialMix: 14,
                                 kDistortionParam_SoftClipGain: 3],

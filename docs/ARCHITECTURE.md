@@ -210,7 +210,7 @@ without an effect takes it off.
 - The comb is `AVAudioUnitDelay`. The distortion unit's own delay is a single echo and
   cannot ring.
 - Each effect's `makeup` is the gain that brings speech back to the loudness it had,
-  measured with `ebur128` over 14 of Yap's voices: right on average, within 2.4 dB for
+  measured with `ebur128` over 14 of Yap's voices: right on average, within 3 dB for
   any one of them. Change a recipe and measure it again.
 - The user's volume is applied after the chain, so it never changes an effect's character.
 - `Yap --voicerender in.wav out.wav --pitch -3 --effect heavy-machine` writes what a

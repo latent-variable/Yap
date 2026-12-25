@@ -21,7 +21,8 @@ yap: voice and ears for the Yap app (it must be running)
       --engine NAME   kokoro or pocket
       --speed N       0.25 to 4 (this request only; your setting is unchanged)
       --pitch N       -6 to 4 semitones, deeper or higher at the same speed
-      --effect NAME   heavy-machine, clean-machine, worn-machine or radio
+      --effect NAME   heavy-machine, clean-machine, worn-machine, clockwork,
+                      half-machine or radio
       --wait          return when speech has finished or been stopped
       --no-interrupt  queue behind what is already being said
       --raw           speak the text exactly as written (skip cleanup)
