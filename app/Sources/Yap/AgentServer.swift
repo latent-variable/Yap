@@ -243,7 +243,18 @@ final class AgentServer: @unchecked Sendable {
             let conn = Conn(fd: fd, holders: 2)
             let id = UUID()
             let handler = self.handler
-            let task = Task { await handler(req) }
+            let connQueue = self.connQueue
+            let write: @Sendable (Data) async -> Bool = { data in
+                await withCheckedContinuation { done in
+                    connQueue.async { done.resume(returning: Self.writeAll(fd, data)) }
+                }
+            }
+            let task = Task {
+                let response = await handler(req)
+                guard let lines = response.lines else { return response }
+                if await write(response.serialized()) { await lines(write) }
+                return response
+            }
             lock.lock(); inFlight[id] = task; lock.unlock()
 
             // The request is fully read, so anything readable now is the client
@@ -264,7 +275,7 @@ final class AgentServer: @unchecked Sendable {
                 let response = await task.value
                 self.forget(id)
                 self.connQueue.async {
-                    Self.writeAll(fd, response.serialized())
+                    if response.lines == nil { Self.writeAll(fd, response.serialized()) }
                     watcher.cancel()
                     conn.release()
                     self.lock.lock(); self.open -= 1; self.lock.unlock()

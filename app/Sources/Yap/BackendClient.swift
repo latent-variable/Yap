@@ -167,14 +167,15 @@ struct BackendClient {
     }
 
     private func synthRequest(_ text: String, voice: String, speed: Double,
-                              pauseScale: Double, engine: String, wav: Bool) -> URLRequest {
+                              pauseScale: Double, engine: String, wav: Bool, marks: Bool = false) -> URLRequest {
         var url = base.appending(path: "synthesize")
         if wav { url.append(queryItems: [URLQueryItem(name: "format", value: "wav")]) }
         var req = authed(url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["text": text, "voice": voice, "speed": speed,
+        var body: [String: Any] = ["text": text, "voice": voice, "speed": speed,
                                    "pause_scale": pauseScale, "engine": engine]
+        if marks { body["marks"] = true }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         return req
     }
@@ -187,12 +188,16 @@ struct BackendClient {
     /// so the kernel receive window closes and the backend blocks on write — real
     /// backpressure, applied all the way back to the synthesizer rather than
     /// letting it run a whole document ahead of the listener.
+    ///
+    /// `onMark`, when given, is told what each stretch of audio is just before its
+    /// first chunk. An older sidecar sends no marks and it is never called.
     func streamPCM(text: String, voice: String, speed: Double, pauseScale: Double = 1.0,
                    engine: String = "kokoro",
                    awaitCapacity: (@Sendable () async -> Bool)? = nil,
+                   onMark: ((SegmentMark) -> Void)? = nil,
                    onChunk: @escaping (Data) -> Void) async throws {
         let req = synthRequest(text, voice: voice, speed: speed, pauseScale: pauseScale,
-                               engine: engine, wav: false)
+                               engine: engine, wav: false, marks: onMark != nil)
         let (bytes, response) = try await session.bytes(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw NSError(domain: "Yap", code: http.statusCode,
@@ -217,8 +222,29 @@ struct BackendClient {
         // buffers at the transport layer, so this doesn't suspend per byte.
         var buf = [UInt8]()
         buf.reserveCapacity(16384)
+        let marked = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Marks") == "1"
+        var left = 0   // audio bytes of the marked stretch still to come
         for try await b in bytes {
             buf.append(b)
+            if marked {
+                if left == 0 {
+                    // Between stretches: a mark, or the footer, which is left in `buf`.
+                    guard buf[0] == UInt8(ascii: "M"), buf.count >= 5 else { continue }
+                    let size = (1...4).reduce(0) { $0 | Int(buf[$1]) << (8 * ($1 - 1)) }
+                    guard buf.count == 5 + size else { continue }
+                    let mark = try JSONDecoder().decode(SegmentMark.self, from: Data(buf[5...]))
+                    left = (mark.samples + mark.silence) * 2
+                    onMark?(mark)
+                    buf.removeAll(keepingCapacity: true)
+                } else if buf.count == min(9600, left) {
+                    left -= buf.count
+                    onChunk(Data(buf))
+                    buf.removeAll(keepingCapacity: true)
+                    // Only between stretches: placing the words of one needs all of it.
+                    if left == 0, let awaitCapacity, await awaitCapacity() == false { return }
+                }
+                continue
+            }
             if buf.count >= 9600 + hold { // ~0.2s of audio, plus the held-back tail
                 // Keep the last `hold` bytes: any of them could turn out to be
                 // the footer, and the footer must never be played.

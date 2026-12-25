@@ -21,6 +21,7 @@ import gc
 import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import re
@@ -369,7 +370,9 @@ class Engine:
             if short:
                 from kokoro_onnx.config import EspeakConfig
                 kwargs["espeak_config"] = EspeakConfig(data_path=short)
-            kokoro = Kokoro(str(self.model_path), str(self.voices_path), **kwargs)
+            timed = word_times.load_session(self.model_path, provider)
+            kokoro = (Kokoro.from_session(timed, str(self.voices_path), **kwargs) if timed
+                      else Kokoro(str(self.model_path), str(self.voices_path), **kwargs))
             kokoro.create("Ready.", voice="af_heart", speed=1.0, lang="en-us")  # warm
             self.kokoro = kokoro
             self.active_providers = list(kokoro.sess.get_providers())
@@ -407,7 +410,9 @@ class Engine:
             return []
         return sorted(self.kokoro.get_voices())
 
-    def synth(self, text: str, voice: str, speed: float, lang: Optional[str]) -> np.ndarray:
+    def synth(self, text: str, voice: str, speed: float, lang: Optional[str],
+              times: Optional[list] = None) -> np.ndarray:
+        """`times`, when given, gets the word times of this text (word_times.py) or None."""
         if self.kokoro is None:
             self.load()  # called outside the lock; load() takes it itself
         lang = lang or lang_for_voice(voice)
@@ -416,7 +421,16 @@ class Engine:
             # the session between load() above and here.
             if self.kokoro is None:
                 raise RuntimeError(self.error or "engine not loaded")
+            timed = isinstance(self.kokoro.sess, word_times.TimedSession)
+            if timed:
+                self.kokoro.sess.begin()
             samples, _sr = self.kokoro.create(text, voice=voice, speed=speed, lang=lang)
+            if times is not None:
+                try:
+                    times.append(word_times.word_times(self.kokoro, text, lang, len(samples)) if timed else None)
+                except Exception as e:  # noqa: BLE001  the words are still spoken
+                    log.warning("no word times for a segment: %s", e)
+                    times.append(None)
         return np.asarray(samples, dtype=np.float32)
 
 
@@ -436,6 +450,7 @@ def wav_bytes(samples: np.ndarray) -> bytes:
 
 
 # --- app ------------------------------------------------------------------------
+import word_times
 from pocket_engine import (PocketEngine, CATALOG_NAMES,
                            cloning_weights_ready, ensure_cloning_weights_stream)
 
@@ -450,6 +465,7 @@ class SynthReq(BaseModel):
     lang: Optional[str] = None
     pause_scale: float = Field(1.0, ge=0.0, le=10.0)    # multiplies the gaps between sentences/lines/paragraphs
     engine: str = "kokoro"      # "kokoro" | "pocket"
+    marks: bool = False         # tell which text each stretch of the PCM stream is (see `synthesize`)
 
 
 # Reference voice clips for the Pocket cloning engine live here.
@@ -779,8 +795,9 @@ def models():
     }
 
 
-def _segment_synth(req: SynthReq):
-    """Return a `synth(text) -> ndarray` bound to the requested engine."""
+def _segment_synth(req: SynthReq, times: Optional[list] = None):
+    """Return a `synth(text) -> ndarray` bound to the requested engine. Kokoro adds the
+    word times of each text to `times`; Pocket has none to give."""
     if req.engine == "pocket":
         if not pk_engine.load():
             raise HTTPException(503, pk_engine.error or "Pocket engine not available")
@@ -807,7 +824,7 @@ def _segment_synth(req: SynthReq):
         engine.load()
     if engine.kokoro is None:
         raise HTTPException(503, engine.error or "engine not loaded")
-    return lambda text: engine.synth(text, req.voice, req.speed, req.lang)
+    return lambda text: engine.synth(text, req.voice, req.speed, req.lang, *([times] if times is not None else []))
 
 
 @app.post("/engines/pocket/warm")
@@ -980,6 +997,14 @@ def fetch_starter_voices():
 STREAM_FOOTER = b"YEND"
 
 
+def mark(text: str, samples: int, silence: int, times: Optional[list]) -> bytes:
+    """What the next `samples` + `silence` samples of a marked stream are: `M`, a
+    little-endian uint32 length, and JSON. `times` is [start, end] in seconds for each
+    whitespace-separated word of `text`, or null when the engine cannot tell."""
+    body = json.dumps({"text": text, "samples": samples, "silence": silence, "times": times}).encode()
+    return b"M" + len(body).to_bytes(4, "little") + body
+
+
 @app.post("/synthesize")
 def synthesize(req: SynthReq, format: str = Query("pcm")):
     if not req.text.strip():
@@ -988,7 +1013,8 @@ def synthesize(req: SynthReq, format: str = Query("pcm")):
     segments = segment_text(req.text)
     if not segments:
         raise HTTPException(400, "no speakable text")
-    do_synth = _segment_synth(req)
+    times: list = []
+    do_synth = _segment_synth(req, times) if req.marks else _segment_synth(req)
 
     # Couple pauses to speed: faster speech -> proportionally shorter gaps, so
     # cadence stays natural at any speed. pause_scale is the user's multiplier.
@@ -1037,13 +1063,17 @@ def synthesize(req: SynthReq, format: str = Query("pcm")):
                     # footer, which is what tells the client the read failed.
                     log.error("synth segment %d failed, aborting stream: %s", i, e)
                     return
+            rest = silence(gap) if gap > 0 else silence(0)
+            if req.marks:
+                yield mark(text, len(samples), len(rest), times[-1] if times else None)
             yield pcm16(samples)
             if gap > 0:
-                yield pcm16(silence(gap))
+                yield pcm16(rest)
         yield STREAM_FOOTER
 
     return StreamingResponse(gen(), media_type="application/octet-stream",
-                             headers={"X-Sample-Rate": str(SAMPLE_RATE),
+                             headers={**({"X-Marks": "1"} if req.marks else {}),
+                                      "X-Sample-Rate": str(SAMPLE_RATE),
                                       "X-Chunks": str(len(segments)),
                                       "X-Engine": req.engine,
                                       "X-Stream-Footer": STREAM_FOOTER.decode()})

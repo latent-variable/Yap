@@ -138,6 +138,9 @@ enum AgentSelftest {
         if case .success(let r) = speak(#"{"text":"hi"}"#) {
             ok("...and are absent unless asked for", r.pitch == nil && r.effect == nil)
         }
+        ok("the words are followed only when asked",
+           { if case .success(let a) = speak(#"{"text":"hi","words":true}"#), case .success(let b) = speak(#"{"text":"hi"}"#) { return a.words && !b.words }; return false }())
+        ok("words must be a boolean", code(speak(#"{"text":"hi","words":"yes"}"#)) == "bad_field")
         ok("pitch outside -6 to 4 is rejected",
            code(speak(#"{"text":"hi","pitch":-6.5}"#)) == "bad_field" && code(speak(#"{"text":"hi","pitch":5}"#)) == "bad_field")
         ok("pitch must be a number", code(speak(#"{"text":"hi","pitch":"-3"}"#)) == "bad_field")

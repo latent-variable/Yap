@@ -37,6 +37,10 @@ struct HTTPResponse: Sendable {
     var contentType = "application/json"
     var body: Data
     var headers: [String: String] = [:]
+    /// Writes the body line by line while something happens, instead of `body`. It gets
+    /// a writer that is false once the client has gone, and runs in the request's own
+    /// task, so a client that hangs up cancels it.
+    var lines: (@Sendable (@escaping @Sendable (Data) async -> Bool) async -> Void)?
 
     static func json(_ status: Int, _ object: [String: Any]) -> HTTPResponse {
         HTTPResponse(status: status, body: AgentAPI.encode(object))
@@ -81,7 +85,8 @@ struct HTTPResponse: Sendable {
     /// Unix socket has no handshake to amortize.
     func serialized() -> Data {
         var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\n"
-        head += "Content-Type: \(contentType)\r\nContent-Length: \(body.count)\r\n"
+        // Without a length the body ends where the connection does.
+        head += "Content-Type: \(contentType)\r\n" + (lines == nil ? "Content-Length: \(body.count)\r\n" : "")
         head += "Connection: close\r\nCache-Control: no-store\r\nX-Yap-API: \(AgentAPI.version)\r\n"
         for (k, v) in headers.sorted(by: { $0.key < $1.key }) { head += "\(k): \(v)\r\n" }
         head += "\r\n"
@@ -138,6 +143,8 @@ struct SpeakRequest: Equatable {
     var interrupt = true
     var clean = true
     var wait = false
+    /// Answer with a line for every word as it is heard.
+    var words = false
 }
 
 struct ListenRequest: Equatable {
@@ -353,7 +360,7 @@ enum AgentAPI {
 
     static func parseSpeak(_ body: Data) -> Result<SpeakRequest, APIError> {
         let obj: [String: Any]
-        switch jsonObject(body, allowed: ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait"]) {
+        switch jsonObject(body, allowed: ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait", "words"]) {
         case .failure(let e): return .failure(e)
         case .success(let o): obj = o
         }
@@ -385,6 +392,7 @@ enum AgentAPI {
             r.interrupt = try bool(obj, "interrupt").get() ?? true
             r.clean = try bool(obj, "clean").get() ?? true
             r.wait = try bool(obj, "wait").get() ?? false
+            r.words = try bool(obj, "words").get() ?? false
         } catch {
             return .failure(error)
         }

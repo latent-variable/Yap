@@ -245,7 +245,30 @@ enum AgentProbe {
             ok("...and moving the volume leaves the pitch", state.audio.currentPitchCents == -300, "\(state.audio.currentPitchCents)")
             let character = await characterTask.value
             ok("that read finished, every sample played", character.json["outcome"] as? String == "finished", character.raw)
-            ok("a bad effect is a 400", (await call("POST", "/speak", #"{"text":"hi","effect":"chipmunk"}"#)).status == 400)
+            // The words, followed: in order, in the caller's own text, through a pitch, an effect and a pause.
+            func lines(_ r: Reply) -> [[String: Any]] {
+                r.raw.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("{") }
+                    .compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
+            }
+            let sent = "The gate is open. All **eleven** ships went home."
+            let followed = Task { await self.call("POST", "/speak", #"{"text":"\#(sent)","pitch":-3,"effect":"radio","words":true}"#) }
+            ok("a read that is followed starts", await until(30) { state.status == .reading && state.audio.heardSeconds > 0.2 })
+            _ = await call("POST", "/pause")
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            let held = state.audio.heardSeconds
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            ok("while it is paused nothing more counts as heard", state.audio.heardSeconds == held, "\(held) to \(state.audio.heardSeconds)")
+            _ = await call("POST", "/resume")
+            let told = lines(await followed.value), units = Array(sent.utf16)
+            let froms = told.compactMap { $0["from"] as? Int }
+            let heard = told.compactMap { l -> String? in
+                guard let a = l["from"] as? Int, let b = l["to"] as? Int, a < b, b <= units.count else { return nil }
+                return String(decoding: units[a..<b], as: UTF16.self)
+            }
+            ok("the first line is the id and the last the outcome", told.first?["id"] != nil && told.last?["outcome"] as? String == "finished", "\(told)")
+            ok("the words come in order, none twice", froms == Array(Set(froms)).sorted(), "\(froms)")
+            ok("...and are the caller's own, markdown and all", heard.count >= 8 && heard.contains { $0.contains("eleven") } && heard.last?.hasPrefix("home") == true, "\(heard)")
+            ok("a bad effect is a 400",(await call("POST", "/speak", #"{"text":"hi","effect":"chipmunk"}"#)).status == 400)
             state.readAloud("A normal read after an API read.")
             ok("the next ordinary read has the user's pitch and no effect", await until(30) {
                 state.status == .reading && state.audio.currentPitchCents == Float(baseline.4) && state.audio.currentEffect == nil })
