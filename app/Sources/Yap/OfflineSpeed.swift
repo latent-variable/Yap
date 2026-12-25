@@ -22,18 +22,27 @@ enum OfflineSpeed {
 
     // MARK: render
 
-    static func render(_ samples: [Float], sampleRate: Double, speed: Float) throws -> [Float] {
+    /// Everything one read can ask of the player, rendered to a file (`--voicerender`).
+    static func character(speed: Double, semitones: Double, effect: VoiceEffect?, toWAV wav: Data) throws -> Data {
+        let (samples, rate) = try decode(wav)
+        if samples.isEmpty { return wav }
+        return encode(try render(samples, sampleRate: rate, speed: Float(max(0.25, min(4.0, speed))),
+                                 cents: Float(semitones * 100), effect: effect), sampleRate: rate)
+    }
+
+    static func render(_ samples: [Float], sampleRate: Double, speed: Float, cents: Float = 0,
+                       effect: VoiceEffect? = nil, volume: Float = 1) throws -> [Float] {
         let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
                                    channels: 1, interleaved: false)!
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
-        let unit = AVAudioUnitTimePitch()
-        unit.rate = speed
-        unit.pitch = 0
+        let chain = VoiceChain()
+        chain.time.rate = speed
+        chain.time.pitch = cents
+        player.volume = volume
+        _ = chain.choose(effect)
         engine.attach(player)
-        engine.attach(unit)
-        engine.connect(player, to: unit, format: format)
-        engine.connect(unit, to: engine.mainMixerNode, format: format)
+        chain.install(in: engine, from: player, format: format)
         let chunk: AVAudioFrameCount = 4096
         do { try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: chunk) }
         catch { throw Failure.render("manual rendering: \(error.localizedDescription)") }
@@ -51,7 +60,7 @@ enum OfflineSpeed {
         // The unit delays its output by its latency: drop that many leading frames
         // and render as many past the end, so neither the first nor the last
         // samples are lost.
-        let latency = Int((unit.auAudioUnit.latency * sampleRate).rounded())
+        let latency = Int((chain.time.auAudioUnit.latency * sampleRate).rounded())
         let wanted = Int((Double(samples.count) / Double(speed)).rounded(.up))
         let total = latency + wanted
         guard let buf = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: chunk)

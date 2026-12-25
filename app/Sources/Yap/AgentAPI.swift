@@ -132,6 +132,9 @@ struct SpeakRequest: Equatable {
     var voice: String?
     var engine: String?
     var speed: Double?
+    /// Semitones; replaces the user's own pitch for this request.
+    var pitch: Double?
+    var effect: VoiceEffect?
     var interrupt = true
     var clean = true
     var wait = false
@@ -155,6 +158,8 @@ enum AgentAPI {
     /// The recorder keeps 180 s; a listen has to end before it overflows.
     static let maxListenSeconds = 170.0
     static let speedRange = 0.25...4.0
+    /// Past these a voice stops sounding like anybody and words start to blur.
+    static let pitchRange = -6.0...4.0
     static let silenceRange = 0.3...10.0
 
     // MARK: socket path
@@ -348,7 +353,7 @@ enum AgentAPI {
 
     static func parseSpeak(_ body: Data) -> Result<SpeakRequest, APIError> {
         let obj: [String: Any]
-        switch jsonObject(body, allowed: ["text", "voice", "engine", "speed", "interrupt", "clean", "wait"]) {
+        switch jsonObject(body, allowed: ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait"]) {
         case .failure(let e): return .failure(e)
         case .success(let o): obj = o
         }
@@ -370,6 +375,13 @@ enum AgentAPI {
                 return .failure(APIError(400, "bad_field", "\"engine\" must be \"kokoro\" or \"pocket\"."))
             }
             r.speed = try number(obj, "speed", speedRange).get()
+            r.pitch = try number(obj, "pitch", pitchRange).get()
+            if let name = try string(obj, "effect").get() {
+                guard let effect = VoiceEffect(rawValue: name) else {
+                    return .failure(APIError(400, "bad_field", "\"effect\" must be one of \(VoiceEffect.names.joined(separator: ", "))."))
+                }
+                r.effect = effect
+            }
             r.interrupt = try bool(obj, "interrupt").get() ?? true
             r.clean = try bool(obj, "clean").get() ?? true
             r.wait = try bool(obj, "wait").get() ?? false

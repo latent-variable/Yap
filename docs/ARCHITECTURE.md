@@ -57,7 +57,8 @@ behind one int16-PCM contract.
 | Shared-secret authentication with the backend | `BackendAuth.swift` |
 | Release version check | `UpdateChecker.swift` |
 | One-time Parley → Yap state migration | `AppMigration.swift` |
-| Offline time-stretch applied to a WAV export | `OfflineSpeed.swift` |
+| Time stretch, pitch and one request's effect (live and offline) | `VoiceChain.swift` |
+| Offline render: speed for a WAV export, a whole voice character for `--voicerender` | `OfflineSpeed.swift` |
 | File and stderr logging | `Logger.swift` |
 | Inference server (both engines) | `backend/server.py` |
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
@@ -71,7 +72,7 @@ hotkey ⌘⇧R
   → ensure backend warm
   → POST /synthesize (stream)
   → backend: chunk (paragraph → sentence, abbrev-aware) → Kokoro / Pocket → int16 PCM
-  → AudioPlayer: int16 → float buffers → AVAudioPlayerNode → TimePitch → mixer
+  → AudioPlayer: int16 → float buffers → AVAudioPlayerNode → VoiceChain (TimePitch, an effect if asked) → mixer
 ```
 
 **Why a ⌘C is sometimes skipped.** The read log (Oct 2026) showed every press
@@ -196,6 +197,24 @@ HUD. `--legacy` is the old drag path, the control that fails.
 ## Audio
 
 Raw int16 mono PCM at 24 kHz streams from the backend as `application/octet-stream`. The Swift side converts to `Float32` `AVAudioPCMBuffer`s and schedules them on an `AVAudioPlayerNode` as they arrive — playback begins after the configured prebuffer cushion is queued, or on flush when a shorter stream ends. Pitch/volume/speed all run through `AVAudioUnitTimePitch` at playback (live-adjustable), so speed is real-time and identical across both engines.
+
+### Voice character
+
+`VoiceChain` is what sits between the player node and the mixer, live and offline
+alike. A read that asks for no `effect` goes through the time stretch only; one that
+does also goes through Apple's distortion (ring modulation, bit crushing, drive),
+delay (a comb: echoes a few milliseconds apart, heard as a ringing body), EQ and peak
+limiter. The graph is rewired only while the engine is stopped, and the next read
+without an effect takes it off.
+
+- The comb is `AVAudioUnitDelay`. The distortion unit's own delay is a single echo and
+  cannot ring.
+- Each effect's `makeup` is the gain that brings speech back to the loudness it had,
+  measured with `ebur128` over 14 of Yap's voices: right on average, within 2.4 dB for
+  any one of them. Change a recipe and measure it again.
+- The user's volume is applied after the chain, so it never changes an effect's character.
+- `Yap --voicerender in.wav out.wav --pitch -3 --effect heavy-machine` writes what a
+  request would sound like to a file. Listen to it there: nothing in the tests can.
 
 ### Pocket pads every utterance, and we trim it
 

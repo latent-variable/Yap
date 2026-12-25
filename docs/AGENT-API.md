@@ -106,12 +106,15 @@ Pocket voice while cloning is not ready).
 | `voice` | `am_puck` (current engine) or `kokoro:am_puck`; defaults to the user's voice |
 | `engine` | `kokoro` or `pocket`; defaults to the user's engine |
 | `speed` | 0.25 to 4; defaults to the user's speed |
+| `pitch` | -6 to 4 semitones, at the same speed; defaults to the user's pitch |
+| `effect` | `heavy-machine` (big, metallic), `clean-machine` (smooth, synthetic), `worn-machine` (a cheap old speaker) or `radio` (a person on a worn ship's radio). Default none. Loudness stays about the same |
 | `interrupt` | default `true`: replace what is playing and empty the line. `false`: wait your turn (up to 20 waiting) |
 | `clean` | default `true`: the normal cleanup (links, markdown, your custom rules). `false`: speak the text as written |
 | `wait` | default `false`. `true`: respond only when this speech has finished or been stopped |
 
-`voice`, `engine` and `speed` apply to this request only. They never change the
-user's settings.
+`voice`, `engine`, `speed`, `pitch` and `effect` apply to this request only. They
+never change the user's settings. A Yap older than `pitch` and `effect` answers `400`
+with code `unknown_field` and reads nothing: send the request again without them.
 
 ```
 curl -s --unix-socket "$SOCK" http://yap/speak -d '{"text":"Build finished.","speed":1.3}'
@@ -192,6 +195,7 @@ ln -s /Applications/Yap.app/Contents/Resources/bin/yap /usr/local/bin/yap
 ```
 yap say "The build is done."          # or: echo "..." | yap say
 yap say --voice af_heart --speed 1.4 --wait "Tests passed."
+yap say --voice am_onyx --pitch -3 --effect heavy-machine "Bay doors closed."
 yap say --no-interrupt "After this one."
 yap stop | yap pause | yap resume
 yap status | yap voices
@@ -239,7 +243,7 @@ print(heard["text"], "|", heard["reason"])
 - Wire format and validation: `AgentAPI.swift` (pure; covered by `--selftest`).
   Socket server: `AgentServer.swift`. Routes: `AgentAPIController.swift`.
 - Speaking is `AppState.speak`, which shares the hotkey's player and `stream`.
-  A request's voice, engine and speed travel as `ReadParams`; they are never
+  A request's voice, engine, speed, pitch and effect travel as `ReadParams`; they are never
   written to `Prefs`. Every start or stop of a read goes through
   `bumpGeneration`, which is also what settles a request's outcome.
 - Listening is `DictationController.listenForAgent`, which reuses
