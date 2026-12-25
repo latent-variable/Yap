@@ -9,8 +9,10 @@ CONFIG="${1:-release}"
 OUT="$ROOT/dist"
 APP="$OUT/Yap.app"
 
+# --disable-keychain: every package is public, and without it SwiftPM can stop on a
+# macOS box asking for the login password (docs/agent/build-validate.md).
 echo "[build] swift build -c $CONFIG"
-( cd "$APPDIR" && swift build -c "$CONFIG" )
+( cd "$APPDIR" && swift build --disable-keychain -c "$CONFIG" )
 BIN="$(cd "$APPDIR" && swift build -c "$CONFIG" --show-bin-path)/Yap"
 
 echo "[build] assembling $APP"

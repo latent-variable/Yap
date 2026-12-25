@@ -10,7 +10,7 @@ bash scripts/run_backend.sh
 bash scripts/build_app.sh && open dist/Yap.app
 
 # Swift headless tests: preprocessing + clipboard-restore
-cd app && swift build && "$(swift build --show-bin-path)/Yap" --selftest
+cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap" --selftest
 # Swift full-pipeline probe (clean -> stream) on any file, all profiles:
 "$(swift build --show-bin-path)/Yap" --pipetest ../README.md
 # Streaming backpressure probe (real player + gate vs the live backend, 25s):
@@ -98,3 +98,8 @@ What "validated" means here, in order of confidence:
 be verified headlessly.** State that plainly in any summary — don't claim a
 read-aloud works end to end when only the byte path was checked. Capture needs
 Accessibility permission and a real focused app; audio needs an output device.
+
+**`--disable-keychain`, always.** SwiftPM looks for a github.com login in the
+keychain before it downloads a binary package, which raises a macOS box asking for
+the login password and hangs the build until someone answers. No package here needs
+a login. If the box appears, the answer is Deny.

@@ -30,5 +30,5 @@ args=()
 for a in "$@"; do
   if [ "$a" = --delay ]; then args+=(--kinds delay,delaylong --workers 2); else args+=("$a"); fi
 done
-(cd app && swift build -c release >&2)
+(cd app && swift build --disable-keychain -c release >&2)
 exec "$(cd app && swift build -c release --show-bin-path)/Yap" --dictmeasure "$SPEECH" ${args[@]+"${args[@]}"}

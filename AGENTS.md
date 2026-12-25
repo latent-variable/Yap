@@ -137,7 +137,7 @@ Essentials:
 ```bash
 bash scripts/run_backend.sh                        # backend alone, :8766
 bash scripts/build_app.sh && open dist/Yap.app     # build and launch
-cd app && swift build && "$(swift build --show-bin-path)/Yap" --selftest
+cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap" --selftest
 bash scripts/audit-deps.sh && bash scripts/audit-code.sh   # security gate
 cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt
 cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
@@ -145,6 +145,7 @@ cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest 
 
 - **The heaviest pytest cases are `slow` and OFF by default**, so a green default run says nothing about the Pocket engine, CoreML provider or non-English voices; run `--runslow` before a release and whenever you touch synthesis, chunking, Pocket or the provider path.
 - **`--uishot` opens every Settings pane on screen and takes focus**: run it only when the change touches the menu or a Settings pane.
+- **Every `swift build`, `package`, `run` and `test` takes `--disable-keychain`.** Without it a package download raises a macOS password box on the owner's screen; every package here is public.
 - "Validated" means, in order: `swift build` clean, `--selftest` `ALL PASS`, backend endpoints answer, the bundled app cold-starts.
 - **Audio output and GUI interactions (hotkey, capture, Settings window) can't be verified headlessly.** State that plainly in any summary and never claim a read-aloud works end to end when only the byte path was checked.
 
