@@ -11,7 +11,7 @@ import Foundation
 ///
 /// Sessions are split over `--workers` processes (default 6) so a run takes a minute
 /// or two. They share the Neural Engine, so read words from such a run, and delay
-/// from `--workers 1`.
+/// from `--delay`.
 enum DictationMeasure {
     struct Clip { let audio: URL; let words: [String]; let chapter: String }
 
@@ -43,8 +43,9 @@ enum DictationMeasure {
         Kind(name: "earlystop", sessions: 14, seconds: 6, press: -0.25),
         Kind(name: "trailoff", sessions: 14, seconds: 6, press: -0.25, endDB: -18),
         Kind(name: "long", sessions: 3, seconds: 90, speed: 4),
-        // Only when asked for (`--delay`): one at a time, in real time.
+        // Only when asked for (`--delay`), in real time.
         Kind(name: "delay", sessions: 7, seconds: 5),
+        Kind(name: "delaylong", sessions: 2, seconds: 45),
         Kind(name: "over3min", sessions: 2, seconds: 200, speed: 5),
     ]
 
@@ -219,7 +220,7 @@ enum DictationMeasure {
         }
         let only = value("--kinds").map { Set($0.split(separator: ",").map(String.init)) }
         // Longest first, dealt round the workers.
-        let jobs = kinds.filter { only?.contains($0.name) ?? ($0.name != "delay") }
+        let jobs = kinds.filter { only?.contains($0.name) ?? (!$0.name.hasPrefix("delay")) }
             .flatMap { k in (0..<k.sessions).map { (kind: k, index: $0) } }
             .sorted { $0.kind.seconds / $0.kind.speed > $1.kind.seconds / $1.kind.speed }
         if let shard = value("--shard")?.split(separator: "/").compactMap({ Int($0) }), shard.count == 2 {
