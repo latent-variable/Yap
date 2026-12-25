@@ -70,6 +70,7 @@ final class DictationController: ObservableObject {
             session.stopReason = session.stopReason ?? "stopped"
             return
         }
+        let pressed = Date()
         switch dictation.state {
         case .idle:
             captureTarget()
@@ -80,7 +81,7 @@ final class DictationController: ObservableObject {
             Task {
                 if !dictation.modelReady { await dictation.loadModelAwaiting(dictation.engineChoice) }
                 guard dictation.modelReady else { return }   // load failed; HUD shows error
-                dictation.startListening()
+                dictation.startListening(pressed: pressed)
             }
         case .listening:
             Task {
@@ -91,7 +92,9 @@ final class DictationController: ObservableObject {
                 insertDictated(text)
             }
         case .loadingModel, .finishing, .transcribing:
-            break   // mid-flight — ignore re-trigger
+            // Mid-flight: ignored, but logged. A press nobody answers is a dictation
+            // the user believes is being recorded.
+            Log.write("dictation press ignored: \(dictation.state)")
         case .error:
             // Pressing the shortcut again clears a stuck error + dismisses the
             // HUD, instead of locking the app in the error state.

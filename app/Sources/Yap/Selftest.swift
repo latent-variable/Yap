@@ -332,6 +332,15 @@ enum Selftest {
             }
         }
 
+        print("Dictation measure — scoring")
+        let sc = { (a: String, b: String) in DictationMeasure.score(said: DictationMeasure.words(a), got: DictationMeasure.words(b)) }
+        checkBool("spelling of the same words is no error", sc("Mister Jones has 2 dogs", "Mr. Jones has two dogs.").errors == 0, true)
+        checkBool("lost start", sc("one two three four", "three four").lostStart == 2, true)
+        checkBool("lost end", sc("one two three four", "one two three").lostEnd == 1, true)
+        checkBool("lost stretch in the middle", sc("a b c d e f g", "a b f g").lostMiddle == 3, true)
+        checkBool("nothing heard is all lost, once", sc("one two", "") == .init(words: 2, missing: 2, lostStart: 2), true)
+        checkBool("a wrong word is not a lost one", sc("a cat sat", "a hat sat") == .init(words: 3, wrong: 1), true)
+
         print("SpeechGate — scheduling accurate previews")
         // 10 ms windows at 48 kHz, as `pushCapped` logs them. -60 = room noise,
         // -20 = speech. Built from (dB, seconds) segments.

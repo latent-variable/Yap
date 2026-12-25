@@ -37,6 +37,9 @@ enum YapMain {
             let port = CommandLine.arguments.count > i + 1 ? Int(CommandLine.arguments[i + 1]) : nil
             CLITest.runBackendRecovery(port: port ?? 18768)
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--dictmeasure"), i + 1 < CommandLine.arguments.count {
+            DictationMeasure.run(dir: CommandLine.arguments[i + 1], args: CommandLine.arguments)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--dictbench") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""
             let v3 = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "v3"
