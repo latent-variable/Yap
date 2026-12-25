@@ -11,7 +11,24 @@ import SwiftUI
 /// unaffected and stay in the delegate.
 @main
 enum YapMain {
+    /// Probes that write settings. The bare executable has a settings domain of its
+    /// own; the bundled app's is the owner's.
+    static let settingsProbes: Set<String> = ["--apitest", "--apiserve", "--dictmeasure", "--dictstop", "--dictending",
+                                              "--providertest", "--uishot", "--uihold", "--firstrun"]
+
+    /// The settings probe being asked of the bundled app, which must refuse it.
+    /// `--apitest` run that way once muted the owner's Yap, changed the voice and,
+    /// having crashed half way, left agent listening switched on (2026-12-24).
+    static func refusedProbe(_ args: [String], bundleID: String?) -> String? {
+        bundleID == nil ? nil : args.dropFirst().first(where: settingsProbes.contains)
+    }
+
     static func main() {
+        if let probe = refusedProbe(CommandLine.arguments, bundleID: Bundle.main.bundleIdentifier) {
+            print("\(probe) writes settings, and this is the real app: they would be the owner's. "
+                  + "Run the bare executable instead (docs/agent/build-validate.md).")
+            exit(2)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--pipetest") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""
             let prof = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : nil

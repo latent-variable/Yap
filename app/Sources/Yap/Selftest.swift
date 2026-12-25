@@ -348,6 +348,12 @@ enum Selftest {
             }
         }
 
+        print("Probes — never on the owner's settings")
+        checkBool("the real app refuses a probe that writes settings",
+                  YapMain.refusedProbe(["Yap", "--apitest"], bundleID: "dev.latentvariable.yap") == "--apitest", true)
+        checkBool("the bare executable runs it", YapMain.refusedProbe(["Yap", "--apitest"], bundleID: nil) == nil, true)
+        checkBool("a normal launch is not a probe", YapMain.refusedProbe(["Yap"], bundleID: "dev.latentvariable.yap") == nil, true)
+
         print("Dictation measure — scoring")
         let sc = { (a: String, b: String) in DictationMeasure.score(said: DictationMeasure.words(a), got: DictationMeasure.words(b)) }
         checkBool("spelling of the same words is no error", sc("Mister Jones has 2 dogs", "Mr. Jones has two dogs.").errors == 0, true)

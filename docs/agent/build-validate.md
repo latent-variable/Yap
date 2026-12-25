@@ -103,3 +103,8 @@ Accessibility permission and a real focused app; audio needs an output device.
 keychain before it downloads a binary package, which raises a macOS box asking for
 the login password and hangs the build until someone answers. No package here needs
 a login. If the box appears, the answer is Deny.
+
+**Never run a probe from `/Applications/Yap.app` or `dist/Yap.app`** unless its entry
+above says to (`--hudtest`, `--readbuttontest`, `--capturetest`). A bundled app
+writes the owner's real settings. The ones that change settings now refuse; an older
+installed build does not, so it is no control for them either.

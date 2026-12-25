@@ -16,7 +16,7 @@ import Foundation
 ///     YAP_REPO=$PWD/.. "$(swift build --show-bin-path)/Yap" --apitest
 ///
 /// The probe has its own UserDefaults domain (the bare executable has no bundle
-/// id), its own history file and its own socket in a private temp directory.
+/// id; `YapMain` refuses to run it from the app), its own history file and its own socket in a private temp directory.
 enum AgentProbe {
     static func run(port: Int, speechPath: String?) -> Never {
         setvbuf(stdout, nil, _IOLBF, 0)
@@ -143,6 +143,7 @@ enum AgentProbe {
             sock = dir.appending(path: "yap.sock").path
 
             print("Agent API probe — own socket \(sock), own sidecar on :\(port)")
+            Log.toFile = false   // the owner's log is for the owner's dictations
             HistoryStore.probeFileURL = dir.appending(path: "history.json")
             AppState.probeBackendPort = port
             let prefs = Prefs.shared
