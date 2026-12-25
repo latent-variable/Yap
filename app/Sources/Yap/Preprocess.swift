@@ -66,8 +66,14 @@ enum Preprocess {
         return r
     }
 
+    /// CR LF becomes LF. Swift counts CR LF as one Character, so the line splits below
+    /// and the word offsets in `WordMap` would not see the line break Windows text carries.
+    static func normalizeLineEndings(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
     static func clean(_ input: String, options: CleanOptions, custom: [CleanRule]) -> String {
-        var text = input
+        var text = normalizeLineEndings(input)
 
         if options.skipCodeBlocks {
             text = regexReplace(text, #"```[\s\S]*?```"#, "", false)

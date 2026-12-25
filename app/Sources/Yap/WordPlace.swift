@@ -63,10 +63,11 @@ enum WordMap {
             }
             i = end
         }
-        var out: [WordPlace?] = [], t = 0, at = 0
+        var out: [WordPlace?] = [], t = 0
         for word in spoken.split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace) {
-            let end = at + word.utf16.count
-            defer { at = end + 1 }
+            // Measured, not counted: a separator can be two units (CR LF is one Character
+            // of two UTF-16 units), so one unit per separator drifts off the tokens.
+            let end = spoken.utf16.distance(from: spoken.startIndex, to: word.endIndex)
             if word.isEmpty { continue }
             var whole: WordPlace?
             while t < said.count, said[t].from < end {
