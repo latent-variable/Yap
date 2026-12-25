@@ -107,7 +107,8 @@ final class AgentAPIController {
         case .failure(let e): return .error(e)
         case .success(let v): r = v
         }
-        let options = AppState.SpeakOptions(engine: r.engine, voice: r.voice, speed: r.speed, clean: r.clean)
+        let options = AppState.SpeakOptions(engine: r.engine, voice: r.voice, speed: r.speed,
+                                            pitch: r.pitch, effect: r.effect, clean: r.clean)
         let ticket: AppState.SpeakTicket
         switch state.speak(r.text, options: options, interrupt: r.interrupt) {
         case .failure(let e): return .error(e)

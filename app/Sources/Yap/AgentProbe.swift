@@ -236,7 +236,18 @@ enum AgentProbe {
             ok("it spoke the requested voice (History says so)",
                HistoryStore.shared.spoken.first?.detail.contains("af_heart") == true,
                HistoryStore.shared.spoken.first?.detail ?? "none")
+            // Pitch and effect: on that read only, and the volume slider must not undo them.
+            let characterTask = Task { await self.call("POST", "/speak", #"{"text":"\#(sentence)","pitch":-3,"effect":"heavy-machine","wait":true}"#) }
+            ok("a per-request pitch and effect reach the player", await until(30) {
+                state.status == .reading && state.audio.currentPitchCents == -300 && state.audio.currentEffect == .heavyMachine })
+            prefs.volume = 0
+            ok("...and moving the volume leaves the pitch", state.audio.currentPitchCents == -300, "\(state.audio.currentPitchCents)")
+            let character = await characterTask.value
+            ok("that read finished, every sample played", character.json["outcome"] as? String == "finished", character.raw)
+            ok("a bad effect is a 400", (await call("POST", "/speak", #"{"text":"hi","effect":"chipmunk"}"#)).status == 400)
             state.readAloud("A normal read after an API read.")
+            ok("the next ordinary read has the user's pitch and no effect", await until(30) {
+                state.status == .reading && state.audio.currentPitchCents == Float(baseline.4) && state.audio.currentEffect == nil })
             ok("the next ordinary read is back at the user's speed", await until(30) { state.status == .reading && state.audio.currentRate == Float(baseline.3) },
                "rate \(state.audio.currentRate)")
             state.stop()

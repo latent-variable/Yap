@@ -46,6 +46,29 @@ enum CLITest {
         dispatchMain()
     }
 
+    /// `Yap --voicerender in.wav out.wav [--speed N] [--pitch SEMITONES] [--effect NAME]`:
+    /// what a `/speak` with those fields sounds like, in a file, through the player's own
+    /// chain (`VoiceChain`). `in.wav` is the backend's `?format=wav`. Plays nothing.
+    static func runVoiceRender(_ args: [String]) -> Never {
+        func value(_ flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil }
+        }
+        let effect = value("--effect")
+        guard args.count >= 2, !args[0].hasPrefix("--"), !args[1].hasPrefix("--"),
+              effect == nil || VoiceEffect(rawValue: effect!) != nil else {
+            print("usage: --voicerender in.wav out.wav [--speed N] [--pitch N] [--effect \(VoiceEffect.names.joined(separator: "|"))]")
+            exit(2)
+        }
+        do {
+            let wav = try Data(contentsOf: URL(fileURLWithPath: args[0]))
+            let out = try OfflineSpeed.character(speed: value("--speed").flatMap(Double.init) ?? 1,
+                                                 semitones: value("--pitch").flatMap(Double.init) ?? 0,
+                                                 effect: effect.flatMap(VoiceEffect.init), toWAV: wav)
+            try out.write(to: URL(fileURLWithPath: args[1]))
+            exit(0)
+        } catch { print("voicerender failed: \(error)"); exit(1) }
+    }
+
     /// Thread-safe high-water mark. The gate and the chunk callback both sample
     /// the queue from different threads.
     private final class Peak: @unchecked Sendable {

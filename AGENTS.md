@@ -82,7 +82,7 @@ the hotkey, HUD and paste-at-cursor. Full detail: `docs/agent/ears.md`. Rules:
 A Unix socket (`yap.sock`, 0600, `docs/AGENT-API.md`) lets other programs speak
 through the app and open dictation. Contract for anyone touching it:
 
-- **Its voice/engine/speed travel as `ReadParams` and are never written to
+- **Its voice/engine/speed/pitch/effect travel as `ReadParams` and are never written to
   `Prefs`.** A request must not change the user's own choice. Every start or stop
   of a read goes through `AppState.bumpGeneration`, which also settles the
   request's outcome and its waiting line.

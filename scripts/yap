@@ -20,6 +20,9 @@ yap: voice and ears for the Yap app (it must be running)
       --voice ID      voice id, e.g. am_puck or kokoro:am_puck (see: yap voices)
       --engine NAME   kokoro or pocket
       --speed N       0.25 to 4 (this request only; your setting is unchanged)
+      --pitch N       -6 to 4 semitones, deeper or higher at the same speed
+      --effect NAME   heavy-machine, clean-machine, worn-machine, clockwork,
+                      half-machine or radio
       --wait          return when speech has finished or been stopped
       --no-interrupt  queue behind what is already being said
       --raw           speak the text exactly as written (skip cleanup)
@@ -95,12 +98,14 @@ jfield() { # jfield NAME: a string or bare value from flat JSON on stdin
 }
 
 cmd_say() {
-  local voice="" engine="" speed="" wait="false" interrupt="true" clean="true" text="" have_text=0
+  local voice="" engine="" speed="" pitch="" effect="" wait="false" interrupt="true" clean="true" text="" have_text=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --voice) [ $# -ge 2 ] || { CODE=2 die "--voice needs a value"; }; voice="$2"; shift 2 ;;
       --engine) [ $# -ge 2 ] || { CODE=2 die "--engine needs a value"; }; engine="$2"; shift 2 ;;
       --speed) [ $# -ge 2 ] || { CODE=2 die "--speed needs a value"; }; speed="$2"; shift 2 ;;
+      --pitch) [ $# -ge 2 ] || { CODE=2 die "--pitch needs a value"; }; pitch="$2"; shift 2 ;;
+      --effect) [ $# -ge 2 ] || { CODE=2 die "--effect needs a value"; }; effect="$2"; shift 2 ;;
       --wait) wait="true"; shift ;;
       --no-interrupt) interrupt="false"; shift ;;
       --raw) clean="false"; shift ;;
@@ -112,6 +117,8 @@ cmd_say() {
     esac
   done
   case "$speed" in ''|*[!0-9.]*) [ -z "$speed" ] || CODE=2 die "--speed must be a number, got: $speed" ;; esac
+  # A sign is only allowed in front: the value goes into the JSON as it is.
+  case "${pitch#-}" in ''|*[!0-9.]*) [ -z "$pitch" ] || CODE=2 die "--pitch must be a number, got: $pitch" ;; esac
   if [ "$have_text" -eq 0 ] && [ -t 0 ]; then CODE=2 die "nothing to say: give some text, or pipe it in"; fi
   # The body is built by a process substitution, so a long text streams through
   # json_escape into curl without a temp file to clean up.
@@ -122,6 +129,8 @@ cmd_say() {
     [ -n "$voice" ] && printf ',"voice":"%s"' "$(printf '%s' "$voice" | json_escape)"
     [ -n "$engine" ] && printf ',"engine":"%s"' "$(printf '%s' "$engine" | json_escape)"
     [ -n "$speed" ] && printf ',"speed":%s' "$speed"
+    [ -n "$pitch" ] && printf ',"pitch":%s' "$pitch"
+    [ -n "$effect" ] && printf ',"effect":"%s"' "$(printf '%s' "$effect" | json_escape)"
     printf ',"interrupt":%s,"clean":%s,"wait":%s}' "$interrupt" "$clean" "$wait"
   }
   call POST /speak @<(speak_body) --max-time 0

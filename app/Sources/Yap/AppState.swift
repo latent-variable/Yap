@@ -171,14 +171,19 @@ final class AppState: ObservableObject {
         var engine: String?
         var voice: String?
         var speed: Double?
+        var pitch: Double?
+        var effect: VoiceEffect?
         var clean = true
     }
 
-    /// The engine, voice and speed one read actually uses.
+    /// What one read actually uses.
     struct ReadParams: Equatable {
         var engine: String
         var voice: String
         var speed: Double
+        /// Semitones; nil is the user's own pitch setting.
+        var pitch: Double?
+        var effect: VoiceEffect?
     }
 
     enum ReadOutcome: Equatable {
@@ -226,10 +231,8 @@ final class AppState: ObservableObject {
         // Live transport: dragging speed/pitch/volume affects audio immediately,
         // including whatever is currently streaming.
         prefs.$speed.sink { [weak self] in self?.audio.setRate(Float($0)) }.store(in: &cancellables)
-        prefs.$pitch.sink { [weak self] in self?.audio.set(volume: Float(self?.prefs.volume ?? 1),
-                                                           pitchCents: Float($0)) }.store(in: &cancellables)
-        prefs.$volume.sink { [weak self] in self?.audio.set(volume: Float($0),
-                                                            pitchCents: Float(self?.prefs.pitch ?? 0)) }.store(in: &cancellables)
+        prefs.$pitch.sink { [weak self] in self?.audio.setPitch(cents: Float($0)) }.store(in: &cancellables)
+        prefs.$volume.sink { [weak self] in self?.audio.setVolume(Float($0)) }.store(in: &cancellables)
         // Pre-warm the HD model when the user switches to it / changes voice, so
         // the first read isn't a cold ~8s wait. Switching *away* to Kokoro offloads
         // Pocket (the memory hog) so only the active engine stays resident.
@@ -707,7 +710,8 @@ final class AppState: ObservableObject {
         let speed = o.speed ?? prefsSpeed
         let overridden = engine != nil || voice != nil
         let id = voice ?? (eff == "pocket" ? prefsHDVoice : prefsVoice)
-        guard overridden else { return .success(ReadParams(engine: eff, voice: id, speed: speed)) }
+        let read = ReadParams(engine: eff, voice: id, speed: speed, pitch: o.pitch, effect: o.effect)
+        guard overridden else { return .success(read) }
         if eff == "pocket" && !hdInstalled {
             return .failure(APIError(400, "engine_unavailable", "The Pocket engine is not installed. Install it from Yap Settings, Engine."))
         }
@@ -723,7 +727,7 @@ final class AppState: ObservableObject {
         guard hit.available else {
             return .failure(APIError(409, "voice_unavailable", "Voice '\(id)' needs voice cloning, which is not ready."))
         }
-        return .success(ReadParams(engine: eff, voice: id, speed: speed))
+        return .success(read)
     }
 
     /// Speak `raw` for an agent, through the same player the hotkey uses, so the
@@ -916,7 +920,8 @@ final class AppState: ObservableObject {
         do {
             // Inside the do so an engine-start failure is caught below (park +
             // error) instead of scheduling into a dead engine and hanging the drain.
-            try audio.start(volume: Float(prefs.volume), pitchCents: Float(prefs.pitch), rate: Float(p.speed),
+            try audio.start(volume: Float(prefs.volume), pitchCents: Float(p.pitch.map { $0 * 100 } ?? prefs.pitch),
+                            rate: Float(p.speed), effect: p.effect,
                             cushionSeconds: 0.35)   // Pocket is ~10x realtime; Kokoro is instant
             // Speed is applied at playback (real-time, both engines), so the
             // backend synthesizes at 1.0 and pauses stretch along with it.

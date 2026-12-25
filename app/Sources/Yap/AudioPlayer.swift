@@ -2,11 +2,11 @@ import AVFoundation
 
 /// Low-latency streaming player. Accepts int16 mono PCM at 24 kHz, converts to
 /// float buffers, and schedules them on an AVAudioPlayerNode as they arrive.
-/// Pitch and volume run through an AVAudioUnitTimePitch node.
+/// Speed, pitch and one request's effect are `VoiceChain`'s.
 final class AudioPlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
-    private let pitchUnit = AVAudioUnitTimePitch()
+    private let chain = VoiceChain()
     private let inFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                          sampleRate: 24000, channels: 1, interleaved: false)!
 
@@ -57,9 +57,7 @@ final class AudioPlayer {
 
     init() {
         engine.attach(player)
-        engine.attach(pitchUnit)
-        engine.connect(player, to: pitchUnit, format: inFormat)
-        engine.connect(pitchUnit, to: engine.mainMixerNode, format: inFormat)
+        chain.install(in: engine, from: player, format: inFormat)
         // A hardware/route change — e.g. the dictation mic engine starting or
         // stopping — stops this engine AND can tear down its connections. Without
         // recovery the voice goes permanently silent until relaunch. Rebuild the
@@ -76,29 +74,31 @@ final class AudioPlayer {
     }
 
     private func recoverFromConfigChange() {
-        engine.connect(player, to: pitchUnit, format: inFormat)
-        engine.connect(pitchUnit, to: engine.mainMixerNode, format: inFormat)
+        chain.wire(in: engine, from: player, format: inFormat)
         // Only restart if we're actually mid-playback. Restarting a parked engine
         // on an idle route change would put its render thread right back to
         // spinning — the very drain we stop the engine to avoid.
         if active && !engine.isRunning { try? engine.start() }
     }
 
-    func set(volume: Float, pitchCents: Float) {
-        player.volume = max(0, min(1, volume))
-        pitchUnit.pitch = pitchCents   // -2400...2400
-    }
+    // Two setters, because dragging the volume during a read that asked for its
+    // own pitch must not put the user's pitch back.
+    func setVolume(_ volume: Float) { player.volume = max(0, min(1, volume)) }
+    func setPitch(cents: Float) { chain.time.pitch = cents }   // -2400...2400
 
     /// Playback speed via time-stretch (pitch preserved). Safe to change live,
     /// even mid-playback — takes effect on the audio currently streaming.
     func setRate(_ rate: Float) {
-        pitchUnit.rate = max(0.25, min(4.0, rate))
+        chain.time.rate = max(0.25, min(4.0, rate))
     }
 
     /// Begin a fresh playback session. `cushionSeconds` of audio is buffered
     /// before playback starts (larger for slower engines = smoother streaming).
-    func start(volume: Float, pitchCents: Float, rate: Float, cushionSeconds: Double = 0.35) throws {
-        set(volume: volume, pitchCents: pitchCents)
+    /// `effect` lasts for this session: the next `start` without one takes it off.
+    func start(volume: Float, pitchCents: Float, rate: Float, effect: VoiceEffect? = nil,
+               cushionSeconds: Double = 0.35) throws {
+        setVolume(volume)
+        setPitch(cents: pitchCents)
         setRate(rate)
         q.sync {
             epoch &+= 1                  // invalidate any in-flight completions
@@ -112,6 +112,12 @@ final class AudioPlayer {
             player.stop()
             player.reset()
         }
+        if chain.choose(effect) {
+            // The graph is only rewired while the engine is stopped.
+            if engine.isRunning { engine.stop() }
+            chain.wire(in: engine, from: player, format: inFormat)
+        }
+        chain.reset()
         active = true
         if !engine.isRunning {
             do { try engine.start() }
@@ -293,8 +299,10 @@ final class AudioPlayer {
     /// this session. Cumulative, so it survives the queue draining to empty.
     var playedSeconds: Double { q.sync { Double(playedFrames) / 24000.0 } }
 
-    /// Test hook (`--apitest`): the playback rate currently applied.
-    var currentRate: Float { pitchUnit.rate }
+    /// Test hooks (`--apitest`, `--selftest`): what is currently applied.
+    var currentRate: Float { chain.time.rate }
+    var currentPitchCents: Float { chain.time.pitch }
+    var currentEffect: VoiceEffect? { chain.effect }
 
     /// Test hook (`--selftest`): observe engine run state to verify idle-parking.
     var isEngineRunning: Bool { engine.isRunning }

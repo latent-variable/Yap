@@ -489,6 +489,12 @@ enum Selftest {
         ap.stop()
         if ap.isEngineRunning { failures += 1; print("  ✗ engine STILL running after stop — idle CPU drain") }
         else { print("  ✓ engine parked after stop") }
+        try? ap.start(volume: 0, pitchCents: -300, rate: 1, effect: .heavyMachine, cushionSeconds: 0.05)
+        checkBool("an effect is put on for its session", ap.currentEffect == .heavyMachine && ap.currentPitchCents == -300, true)
+        try? ap.start(volume: 0, pitchCents: 0, rate: 1, cushionSeconds: 0.05)
+        checkBool("...and off for the next, with the engine still running", ap.currentEffect == nil && ap.currentPitchCents == 0, true)
+        ap.stop()
+        checkBool("engine parked after an effect", ap.isEngineRunning, false)
 
         print("AudioPlayer — queued-seconds accounting (drives stream backpressure)")
         do {
