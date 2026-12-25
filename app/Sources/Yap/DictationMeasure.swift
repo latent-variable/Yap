@@ -1,4 +1,5 @@
 import AVFoundation
+import FluidAudio
 import Foundation
 
 /// `Yap --dictmeasure <LibriSpeech dir> [--kinds a,b] [--workers N] [--busy N] [--cut-start ms] [--verbose]`
@@ -258,6 +259,48 @@ enum DictationMeasure {
         // A worker that died must not read as a clean score.
         if done.count != jobs.count { print("FAILED: \(done.count) of \(jobs.count) sessions finished"); exit(1) }
         exit(0)
+    }
+
+    /// `Yap --dictsweep <LibriSpeech dir> <i/n>`: does the batch model drop a phrase
+    /// depending only on where a decode starts or stops? A live session decodes at
+    /// whatever length it happens to have reached, so a rare drop hides from single
+    /// runs. No real-time feed: every session is cut at many lengths ("grow", as a
+    /// preview) and many starts ("tail", as the final segment).
+    static func sweep(dir: String, shard: String) -> Never {
+        Log.toFile = false
+        let sh = shard.split(separator: "/").compactMap { Int($0) }
+        Task { @MainActor in
+            do {
+                let chapters = Dictionary(grouping: try clips(in: dir), by: \.chapter).sorted { $0.key < $1.key }.map(\.value)
+                let asr = AsrManager(config: .default)
+                try await asr.loadModels(try await AsrModels.downloadAndLoad(version: .v2))
+                let jobs = kinds.filter { ["medium", "pauses", "quiet", "noisy"].contains($0.name) }
+                    .flatMap { k in (0..<k.sessions).map { (k, $0) } }
+                for (n, (k, i)) in jobs.enumerated() where n % sh[1] == sh[0] {
+                    let s = try session(k, index: i, chapters: chapters, cutStart: 0)
+                    let rate = s.audio.format.sampleRate, end = s.lastWordEnd + Int(0.4 * rate)
+                    var tried = [0, 0], dropped = [0, 0], cuts: [String] = []
+                    for step in 0..<60 {
+                        let f = Double(step) / 60
+                        for mode in 0...1 {
+                            let from = mode == 0 ? 0 : Int(f * Double(end - Int(7 * rate)))
+                            let to = mode == 0 ? Int(8 * rate) + Int(f * Double(end - Int(8 * rate))) : end
+                            guard let part = BufferQueue.concat([DictationProbe.prefix(s.audio, seconds: Double(to) / rate)], from: from) else { continue }
+                            var st = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
+                            let r = score(said: s.said, got: words(try await asr.transcribe(part, decoderState: &st, language: nil).text))
+                            tried[mode] += 1
+                            // Not yet said, or before the start, is lost by design; what is missing between is not.
+                            let lost = r.lostMiddle + (mode == 1 && r.lostEnd >= 2 ? r.lostEnd : 0)
+                            if lost > 0 { dropped[mode] += 1; cuts.append(String(format: "%@%.1f-%.1f:%d", mode == 0 ? "g" : "t", Double(from) / rate, Double(to) / rate, lost)) }
+                        }
+                    }
+                    print("\(k.name) \(i) \(String(format: "%.0fs", Double(end) / rate)) grow \(dropped[0])/\(tried[0]) tail \(dropped[1])/\(tried[1]) \(cuts.prefix(14).joined(separator: " "))")
+                    fflush(stdout)
+                }
+                exit(0)
+            } catch { print("dictsweep FAILED: \(error)"); exit(1) }
+        }
+        dispatchMain()
     }
 
     private static func work(dir: String, jobs: [(kind: Kind, index: Int)], cut: Double) -> Never {
