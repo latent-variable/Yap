@@ -52,6 +52,17 @@ final class AudioPlayer {
     // session carries the old epoch and is ignored, so it can't decrement (and
     // underflow, since the count is unsigned) the new session's frame counter.
     private var epoch: UInt64 = 0
+    // What is heard: `heardFrame` frames into the read at uptime `heardAt`, moving on
+    // at `heardRate` while `sounding`. Set again by every buffer that finishes, so a
+    // gap in the stream, a pause or a new speed never adds up to an error. The
+    // node's own clock would not do: it runs on through a gap.
+    private var heardFrame = 0.0
+    private var heardAt = 0.0
+    private var heardRate = 1.0
+    private var sounding = false
+    // A buffer reports that it was played back this long after its end was heard.
+    // Measured with a rising tone, at 1.0 and 1.5.
+    private static let completionLag = 0.014
 
     private var configObserver: NSObjectProtocol?
 
@@ -89,8 +100,42 @@ final class AudioPlayer {
     /// Playback speed via time-stretch (pitch preserved). Safe to change live,
     /// even mid-playback — takes effect on the audio currently streaming.
     func setRate(_ rate: Float) {
-        chain.time.rate = max(0.25, min(4.0, rate))
+        let r = max(0.25, min(4.0, rate))
+        chain.time.rate = r
+        q.async {
+            self.settle()
+            self.heardRate = Double(r)
+        }
     }
+
+    // MARK: what is heard (on `q`)
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// How far into the read the listener is, in frames.
+    private func heard() -> Double {
+        let moved = sounding ? max(0, now - heardAt) * 24000 * heardRate : 0
+        // Buffers are 0.2 s: one that should have finished long ago means the sound has
+        // stalled, and the count waits for it.
+        return min(heardFrame + moved, Double(playedFrames) + min(7200, Double(scheduledFrames)))
+    }
+
+    /// Hold the count where it is now; what follows moves on from here.
+    private func settle() {
+        heardFrame = heard()
+        if now > heardAt { heardAt = now }
+    }
+
+    /// Sound begins again, after the time it takes to come out of the chain.
+    private func sound() {
+        settle()
+        heardAt = now + chain.time.auAudioUnit.latency + engine.outputNode.presentationLatency
+        sounding = true
+    }
+
+    /// Seconds of this read's audio (at 1.0) the listener has heard: it follows pauses,
+    /// speed, the time stretch and gaps in the stream.
+    var heardSeconds: Double { q.sync { heard() / 24000 } }
 
     /// Begin a fresh playback session. `cushionSeconds` of audio is buffered
     /// before playback starts (larger for slower engines = smoother streaming).
@@ -107,6 +152,8 @@ final class AudioPlayer {
             ended = false
             scheduledFrames = 0
             playedFrames = 0
+            heardFrame = 0
+            sounding = false
             leftoverByte = nil
             primeFrames = AVAudioFrameCount(max(0.05, cushionSeconds) * 24000)
             player.stop()
@@ -141,6 +188,7 @@ final class AudioPlayer {
             if !self.paused && !self.primed && self.scheduledFrames > 0 {
                 self.primed = true
                 self.player.play()
+                self.sound()
             }
         }
     }
@@ -175,6 +223,9 @@ final class AudioPlayer {
             }
             let frames = buffer.frameLength
             let myEpoch = self.epoch
+            let ranDry = self.primed && self.scheduledFrames == 0
+            // Before the new frames are counted: none of them has been heard.
+            if ranDry && self.sounding { self.sound() }
             self.scheduledFrames += frames
             self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 guard let self else { return }
@@ -184,6 +235,10 @@ final class AudioPlayer {
                     guard myEpoch == self.epoch else { return }
                     self.scheduledFrames = self.scheduledFrames >= frames ? self.scheduledFrames - frames : 0
                     self.playedFrames &+= UInt64(frames)
+                    if self.sounding {
+                        self.heardFrame = Double(self.playedFrames)
+                        self.heardAt = self.now - Self.completionLag
+                    }
                 }
             }
             // Start once the cushion is full; after that keep the node playing —
@@ -193,9 +248,11 @@ final class AudioPlayer {
                     if self.scheduledFrames >= self.primeFrames {
                         self.primed = true
                         self.player.play()
+                        self.sound()
                     }
                 } else if !self.player.isPlaying {
                     self.player.play()
+                    self.sound()
                 }
             }
         }
@@ -204,6 +261,8 @@ final class AudioPlayer {
     func pause() {
         q.async {
             self.paused = true
+            self.settle()
+            self.sounding = false
             self.player.pause()
         }
     }
@@ -225,9 +284,11 @@ final class AudioPlayer {
             self.paused = false
             if self.primed {
                 self.player.play()                       // was playing before pause
+                self.sound()
             } else if self.ended && self.scheduledFrames > 0 {
                 self.primed = true                       // stream done: play remainder
                 self.player.play()
+                self.sound()
             }
             // else paused mid-prime, stream still live: leave unprimed so feed()
             // refills the cushion before starting — avoids an undersized buffer.
@@ -303,6 +364,17 @@ final class AudioPlayer {
     var currentRate: Float { chain.time.rate }
     var currentPitchCents: Float { chain.time.pitch }
     var currentEffect: VoiceEffect? { chain.effect }
+
+    /// Test hook (`--wordtest`): plays to nobody and hands over what would be heard, with
+    /// the uptime it would be heard at.
+    func overhear(_ take: @escaping ([Float], Double) -> Void) {
+        engine.mainMixerNode.outputVolume = 0
+        let delay = engine.outputNode.presentationLatency
+        chain.time.installTap(onBus: 0, bufferSize: 2400, format: inFormat) { b, when in
+            take(Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))),
+                 AVAudioTime.seconds(forHostTime: when.hostTime) + delay)
+        }
+    }
 
     /// Test hook (`--selftest`): observe engine run state to verify idle-parking.
     var isEngineRunning: Bool { engine.isRunning }

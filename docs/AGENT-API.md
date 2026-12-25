@@ -111,10 +111,11 @@ Pocket voice while cloning is not ready).
 | `interrupt` | default `true`: replace what is playing and empty the line. `false`: wait your turn (up to 20 waiting) |
 | `clean` | default `true`: the normal cleanup (links, markdown, your custom rules). `false`: speak the text as written |
 | `wait` | default `false`. `true`: respond only when this speech has finished or been stopped |
+| `words` | default `false`. `true`: the answer says which word is being heard, as it is heard (below) |
 
 `voice`, `engine`, `speed`, `pitch` and `effect` apply to this request only. They
-never change the user's settings. A Yap older than `pitch` and `effect` answers `400`
-with code `unknown_field` and reads nothing: send the request again without them.
+never change the user's settings. A Yap older than `pitch`, `effect` or `words` answers
+`400` with code `unknown_field` and reads nothing: send the request again without them.
 
 ```
 curl -s --unix-socket "$SOCK" http://yap/speak -d '{"text":"Build finished.","speed":1.3}'
@@ -132,6 +133,23 @@ replaced by another read) or `error` (with `error`). A queued request returns
 reading is switched off in Settings, `409` voice needs cloning that is not
 ready, `429` the line is full, `503` models are being changed or the voice list
 has not loaded.
+
+**Following the words.** With `"words":true` the answer is one JSON object per line
+and stays open until the speech ends; hanging up stops it.
+
+```json
+{"id":"9","queued":false}
+{"from":0,"to":5}
+{"from":6,"to":14,"rough":true}
+{"from":null,"to":null}
+{"outcome":"finished"}
+```
+
+`from` and `to` are places in the `text` you sent, counted in UTF-16 units as
+JavaScript and Swift strings are. They follow what is playing, so a pause, the speed
+and a late start are in them. `rough` marks a word the cleanup rewrote: the place is
+what it was rewritten from. Nulls mean that Yap cannot say which of your words is being
+heard: a custom rule put it in, or its time is not sure. Light nothing then. Only the request that sent the words is told, and nothing is kept.
 
 ### `POST /stop`, `POST /pause`, `POST /resume`
 

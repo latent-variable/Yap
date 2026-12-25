@@ -63,6 +63,7 @@ behind one int16-PCM contract.
 | File and stderr logging | `Logger.swift` |
 | Inference server (both engines) | `backend/server.py` |
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
+| Which word is being heard: Kokoro's own times; Pocket's, heard back; the word's place in the text; the measure (`--wordtest`) | `backend/word_times.py`, `WordEar.swift`, `WordPlace.swift`, `WordProbe.swift` |
 
 ## Read pipeline
 
@@ -234,6 +235,23 @@ without an effect takes it off.
 - The user's volume is applied after the chain, so it never changes an effect's character.
 - `Yap --voicerender in.wav out.wav --pitch -3 --effect heavy-machine` writes what a
   request would sound like to a file. Listen to it there: nothing in the tests can.
+
+### Which word is being heard
+
+Only a request with `words` pays for any of this (`/speak`, docs/AGENT-API.md).
+
+- **Kokoro** times its own words: its ONNX graph works out a length for every phoneme,
+  and `backend/word_times.py` asks for that tensor beside the audio, which stays the same
+  bit for bit. **Pocket** gives no times, so `WordEar.swift` has the dictation model listen
+  to each stretch. It is used only to place words already known, and never downloads a model.
+- A word whose time is not sure is not reported, and until `WordEar` has listened none of
+  Pocket's is: no light is better than a light on the wrong word.
+- `WordPlace.swift` maps each spoken word to its range in the text the caller sent,
+  because the cleanup changes words on the way.
+- `AudioPlayer.heardSeconds` is how much has been heard. It is anchored to each finished
+  buffer, because the player node's own clock runs about 0.1 s ahead of the sound.
+- `EARLY` (`word_times.py`) and `early` (`WordEar.swift`) are measured against a forced
+  aligner. `Yap --wordtest` records what is needed to measure them again; it is muted.
 
 ### Pocket pads every utterance, and we trim it
 

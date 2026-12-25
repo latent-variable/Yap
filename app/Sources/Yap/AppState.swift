@@ -174,6 +174,8 @@ final class AppState: ObservableObject {
         var pitch: Double?
         var effect: VoiceEffect?
         var clean = true
+        /// Follow which word is being heard (`heardWord`).
+        var words = false
     }
 
     /// What one read actually uses.
@@ -211,6 +213,9 @@ final class AppState: ObservableObject {
     private var nextSpeakID = 1
     /// The ticket whose read owns the current generation, if an agent started it.
     private var activeSpeakID: Int?
+    /// The words of the read `activeSpeakID` owns, when its caller follows them. It goes
+    /// with the read.
+    private var tracker: ReadTracker?
     private var speakOutcomes: [Int: ReadOutcome] = [:]
     static let maxSpeakQueue = 20
     private var playingText = "" // text currently being read (for the smart toggle)
@@ -781,6 +786,7 @@ final class AppState: ObservableObject {
         let gen = generation
         audio.stop()
         activeSpeakID = q.id
+        tracker = q.options.words ? ReadTracker(sent: q.raw, cleaned: q.cleaned) : nil
         lastCaptured = q.raw
         lastCleaned = q.cleaned
         lastMethod = .none
@@ -813,7 +819,15 @@ final class AppState: ObservableObject {
     private func finishSpeak(_ id: Int?, _ outcome: ReadOutcome) {
         guard let id else { return }
         recordOutcome(id, outcome)
-        if activeSpeakID == id { activeSpeakID = nil }
+        if activeSpeakID == id { activeSpeakID = nil; tracker = nil }
+    }
+
+    /// The word of request `id` that is heard now, as a place in the text it sent. Outer
+    /// nil: nothing is heard yet, or that request is not the one being read.
+    func heardWord(_ id: Int) -> WordPlace?? {
+        guard activeSpeakID == id, let tracker else { return nil }
+        let heard = audio.heardSeconds
+        return heard > 0 ? tracker.word(at: heard) : nil
     }
 
     /// How one agent request ended; nil while it is still queued or speaking.
@@ -917,6 +931,7 @@ final class AppState: ObservableObject {
         // Counts what actually reached the player, so a stream that dies mid-read
         // can say how far it got instead of failing silently (see the catch).
         let delivered = ByteCounter()
+        let tracker = speakID == nil ? nil : self.tracker
         do {
             // Inside the do so an engine-start failure is caught below (park +
             // error) instead of scheduling into a dead engine and hanging the drain.
@@ -928,10 +943,12 @@ final class AppState: ObservableObject {
             try await backend.client.streamPCM(text: cleaned, voice: p.voice,
                                                 speed: 1.0, pauseScale: prefs.pauseScale,
                                                 engine: p.engine,
-                                                awaitCapacity: streamGate(gen: gen)) { [weak self] data in
+                                                awaitCapacity: streamGate(gen: gen),
+                                                onMark: tracker.map { t in { t.mark($0) } }) { [weak self] data in
                 guard let self, gen == self.generation else { return }
                 delivered.add(data.count)
                 self.audio.feed(data)   // scheduling is thread-safe
+                tracker?.audio(data)
                 // @Published writes MUST be on the main actor (the stream
                 // callback runs off-main); doing it here crashed the menu bar.
                 Task { @MainActor in

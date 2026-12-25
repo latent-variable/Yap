@@ -37,6 +37,9 @@ enum YapMain {
         if let i = CommandLine.arguments.firstIndex(of: "--voicerender") {
             CLITest.runVoiceRender(Array(CommandLine.arguments.dropFirst(i + 1)))
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--wordtest") {
+            WordProbe.run(Array(CommandLine.arguments.dropFirst(i + 1)))
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--backpressure") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""
             let secs = CommandLine.arguments.count > i + 2 ? Double(CommandLine.arguments[i + 2]) : nil

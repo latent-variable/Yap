@@ -108,7 +108,7 @@ final class AgentAPIController {
         case .success(let v): r = v
         }
         let options = AppState.SpeakOptions(engine: r.engine, voice: r.voice, speed: r.speed,
-                                            pitch: r.pitch, effect: r.effect, clean: r.clean)
+                                            pitch: r.pitch, effect: r.effect, clean: r.clean, words: r.words)
         let ticket: AppState.SpeakTicket
         switch state.speak(r.text, options: options, interrupt: r.interrupt) {
         case .failure(let e): return .error(e)
@@ -116,6 +116,12 @@ final class AgentAPIController {
         }
         var out: [String: Any] = ["id": String(ticket.id), "queued": ticket.queuePosition != nil]
         if let p = ticket.queuePosition { out["position"] = p }
+        if r.words {
+            let first = AgentAPI.encode(out)
+            var response = HTTPResponse(status: 200, contentType: "application/x-ndjson", body: Data())
+            response.lines = { [weak self] write in await self?.follow(ticket.id, first: first, write) }
+            return response
+        }
         guard r.wait else { return .json(out) }
 
         // Poll rather than park a continuation: a hung-up client cancels this task,
@@ -131,6 +137,28 @@ final class AgentAPIController {
         out["outcome"] = outcome.name
         if case .error(let m) = outcome { out["error"] = m }
         return .json(out)
+    }
+
+    /// A line for every word as it is heard, then the outcome. On the connection that
+    /// sent the text and nowhere else, so nobody but its sender can follow it.
+    private func follow(_ id: Int, first: Data, _ write: @Sendable (Data) async -> Bool) async {
+        func line(_ d: Data) async -> Bool { await write(d + Data("\n".utf8)) }
+        var there = await line(first)
+        var last: WordPlace??
+        while state.speakOutcome(id) == nil {
+            guard there, !Task.isCancelled else { return state.cancelSpeak(id) }
+            if let place = state.heardWord(id), last != .some(place) {
+                last = .some(place)
+                var o: [String: Any] = ["from": place.map { $0.from as Any } ?? NSNull(), "to": place.map { $0.to as Any } ?? NSNull()]
+                if place?.rough == true { o["rough"] = true }
+                there = await line(AgentAPI.encode(o))
+            }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let outcome = state.speakOutcome(id) ?? .stopped
+        var o = ["outcome": outcome.name]
+        if case .error(let m) = outcome { o["error"] = m }
+        _ = await line(AgentAPI.encode(o))
     }
 
     private func listen(_ req: HTTPRequest) async -> HTTPResponse {
