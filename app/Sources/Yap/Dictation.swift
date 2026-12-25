@@ -118,7 +118,17 @@ final class Dictation: ObservableObject {
     private var session = 0
     /// A finished preview plus token times. Token times locate an overlapping
     /// final segment; loudness never decides whether the ending is complete.
-    private var settled: (text: String, frames: Int, timings: [TokenTiming])?
+    /// `text` and `timings` are from `head` on.
+    private var settled: (text: String, frames: Int, timings: [TokenTiming], head: DictationTail.Plan?)?
+    /// Once a pass covers this many seconds, its older part is finished with and
+    /// later passes start after it. That keeps every pass, and the stop, as quick in
+    /// the tenth minute as in the first.
+    static let headAfter = 30.0
+    /// How much before the end stays open to correction when that happens.
+    static let headKeep = 12.0
+    /// Longest recording kept for the accurate text. A bound on memory (48 kHz mono
+    /// is 11 MB a minute) for a mic left open, not on how long someone may talk.
+    static let maxRecordingSeconds = 20.0 * 60
     /// How the last stop got its text, and how long it took. For the log and
     /// `--dictstop`.
     private(set) var lastStop = ""
@@ -135,6 +145,12 @@ final class Dictation: ObservableObject {
     /// A short post-press window catches a word still reaching the mic tap.
     /// Bounded independently of ASR latency; the mic is closed before decoding.
     static let captureFinishSeconds = 0.6
+    /// The window ends early when the speaker had already stopped: the recording
+    /// reaches at least this far past the press, and its last `finishedQuiet` seconds
+    /// are quiet. Loudness only shortens this wait. Everything captured is decoded,
+    /// and when it cannot tell speech from the room the whole window is kept.
+    static let captureFinishMinimum = 0.15
+    static let finishedQuiet = 0.35
     /// Probe control: reproduce the immediate mic cutoff.
     static var immediateStop = false
     private var captureGate: DictationCaptureGate?
@@ -161,7 +177,7 @@ final class Dictation: ObservableObject {
                                   rate: captureFormat?.sampleRate ?? 16_000, silence: seconds)
     }
 
-    /// The recorder hit its 180 s cap: nothing more is kept for the final pass.
+    /// The recorder hit its cap (`maxRecordingSeconds`): nothing more is kept for the final pass.
     var recorderFull: Bool { recorder.overflowed }
 
     /// Switch/load the dictation engine, superseding any in-flight load so the
@@ -272,7 +288,9 @@ final class Dictation: ObservableObject {
     nonisolated(unsafe) static var captureOpener: ((Dictation) throws -> Void)?
 
     /// `pressed`: when the user asked, so the log can say how much later the mic opened.
-    func startListening(pressed: Date = Date(), shouldCapture: @escaping @MainActor () -> Bool = { true }) {
+    /// `onOpen` runs once the mic is recording.
+    func startListening(pressed: Date = Date(), onOpen: @escaping @MainActor () -> Void = {},
+                        shouldCapture: @escaping @MainActor () -> Bool = { true }) {
         // `starting` blocks a second press during the async permission window —
         // state stays .idle until the callback, so without this two quick presses
         // would each begin capture and orphan a pump.
@@ -306,6 +324,7 @@ final class Dictation: ObservableObject {
                     self.sessionFinalVersion = choice.finalVersion
                     self.state = .listening
                     self.startRefineLoop()      // accurate preview, layered over streaming
+                    onOpen()
                 } catch {
                     self.state = .error("Mic start failed: \(error.localizedDescription)")
                 }
@@ -342,15 +361,28 @@ final class Dictation: ObservableObject {
         // briefly. An already-running preview can finish during this window.
         refineTask?.cancel()
         if !Self.immediateStop {
-            try? await Task.sleep(nanoseconds: UInt64(Self.captureFinishSeconds * 1e9))
+            let rate = captureFormat?.sampleRate ?? 16_000
+            let enough = recorder.frameCount + Int(Self.captureFinishMinimum * rate)
+            while Date().timeIntervalSince(t0) < Self.captureFinishSeconds {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                let frames = recorder.frameCount
+                guard frames >= enough else { continue }
+                let levels = recorder.recentLevels
+                if let th = SpeechGate.threshold(levels),
+                   SpeechGate.silent(levels, from: frames - Int(Self.finishedQuiet * rate), to: frames, threshold: th) { break }
+            }
         }
         // Close admission atomically with queue writes. No late tap callback may
         // change the recording after we snapshot it or enter the next session.
         captureGate?.close()
         state = .transcribing
-        if !simulated {
-            audio.inputNode.removeTap(onBus: 0)
-            audio.stop()
+        // Stopping the device takes ~80 ms and nothing below needs it: the gate is
+        // shut. Awaited before this returns, so the next session finds it stopped.
+        let device = simulated ? nil : EngineBox(engine: audio)
+        let teardown = Task.detached(priority: .userInitiated) {
+            guard let device else { return }
+            device.engine.inputNode.removeTap(onBus: 0)
+            device.engine.stop()
         }
         // Confirm the mic cutoff now, without waiting for pump/ASR work. The
         // cue cannot enter the recording because admission and the tap are closed.
@@ -378,18 +410,32 @@ final class Dictation: ObservableObject {
         var accurate: String?
         var path = "final pass"
         if !overflowed {
-            if !Dictation.forceFinalPass, let s = settled,
-               let plan = DictationTail.plan(text: s.text, timings: s.timings,
-                                               covered: Double(s.frames) / rate),
-               let tail = await runFinalPass(recorded, from: Int(plan.start * rate)),
-               let joined = plan.finish(tail) {
-                accurate = joined
-                path = "final segment"
+            if !Dictation.forceFinalPass, let s = settled {
+                let from = s.head?.start ?? 0
+                // A seam that does not match is tried again further back before
+                // paying for everything since the head.
+                for keep in [6.0, 10.0] {
+                    guard let plan = DictationTail.plan(text: s.text, timings: s.timings,
+                                                        covered: Double(s.frames) / rate - from, keep: keep),
+                          let tail = await runFinalPass(recorded, from: Int((from + plan.start) * rate)),
+                          let ending = plan.finish(tail),
+                          let joined = DictationTail.join(s.head, ending) else { continue }
+                    accurate = joined
+                    path = "final segment"
+                    break
+                }
+                if accurate == nil, let head = s.head,
+                   let tail = await runFinalPass(recorded, from: Int(head.start * rate)),
+                   let joined = head.finish(tail) {
+                    accurate = joined
+                    path = "final pass"
+                }
             }
             if accurate == nil { accurate = await runFinalPass(recorded) }
         }
         lastStopPhases = (tClosed.timeIntervalSince(t0) * 1000, tWait.timeIntervalSince(tClosed) * 1000,
                           tDecode.timeIntervalSince(tWait) * 1000, Date().timeIntervalSince(tDecode) * 1000)
+        await teardown.value
         do {
             var text: String
             if let accurate, !accurate.isEmpty {
@@ -513,11 +559,13 @@ final class Dictation: ObservableObject {
     private func refineLoop() async {
         let mySession = session
         var lastFrames = 0               // frames the previous pass heard
+        var head: DictationTail.Plan?    // what is finished with (`headAfter`)
+        var fallback: DictationTail.Plan?? = nil   // the head before it, until the new one has joined once
         var nextDue = Date().addingTimeInterval(0.8)
         while !Task.isCancelled {
             do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
             guard state == .listening, session == mySession else { break }
-            // Past the 180s recorder cap (a very long hold) we can't re-transcribe
+            // Past the recorder cap (a very long hold) we can't re-transcribe
             // the whole utterance any more — drop `refined` so the HUD falls back to
             // the live streaming `partial` for the tail instead of freezing on stale
             // text. (The final pass on stop is skipped past the cap too.)
@@ -537,7 +585,7 @@ final class Dictation: ObservableObject {
             // Skip until there's roughly a sentence's worth, and only when new audio
             // has arrived since the last pass.
             guard Double(frames) / rate >= 0.8, frames > lastFrames else { continue }
-            let levels = recorder.levels
+            let levels = recorder.recentLevels
             let th = SpeechGate.threshold(levels)   // nil: can't tell, treat as speech
             if let th, lastFrames > 0,
                SpeechGate.silent(levels, from: lastFrames - Int(SpeechGate.edgeMargin * rate),
@@ -550,9 +598,10 @@ final class Dictation: ObservableObject {
             // The result is a freshly-allocated, unshared buffer; wrap it so the
             // unchecked-Sendable assertion stays contained to this handoff instead
             // of retroactively conforming the framework type.
+            let from = head?.start ?? 0
             let snap = await Task.detached(priority: .userInitiated) { () -> (SendableBufferBox?, Int) in
                 let s = rec.snapshot()
-                return (BufferQueue.concat(s.buffers).map(SendableBufferBox.init), s.frames)
+                return (BufferQueue.concat(s.buffers, from: Int(from * rate)).map(SendableBufferBox.init), s.frames)
             }.value
             guard let combined = snap.0?.buffer, session == mySession else { continue }
             var decoderState = TdtDecoderState.make(decoderLayers: await finalASR.decoderLayerCount)
@@ -568,9 +617,22 @@ final class Dictation: ObservableObject {
             let txt = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             // Recorded even when stop landed during the decode: stop may be waiting
             // on exactly this pass.
-            settled = (txt, snap.1, result.tokenTimings ?? [])
+            guard let joined = DictationTail.join(head, txt) else {
+                // The new head's seam was not heard again: go back to the one before.
+                if let before = fallback { head = before; fallback = nil; lastFrames = 0 }
+                continue
+            }
+            let timings = result.tokenTimings ?? []
+            settled = (txt, snap.1, timings, head)
             guard !Task.isCancelled, state == .listening else { break }
-            if !txt.isEmpty { refined = txt }
+            if !joined.isEmpty { refined = joined }
+            fallback = nil
+            let covered = Double(snap.1) / rate - from
+            if covered >= Self.headAfter,
+               let next = DictationTail.advance(head, text: txt, timings: timings, covered: covered, keep: Self.headKeep) {
+                fallback = .some(head)
+                head = next
+            }
         }
     }
 
@@ -638,10 +700,9 @@ final class Dictation: ObservableObject {
     private func makeFeed(format: AVAudioFormat) -> @Sendable (AVAudioPCMBuffer) -> Void {
         let queue = pending
         let rec = recorder
-        // Cap the kept-for-final-pass audio at ~3 minutes so an accidental long
-        // hold can't exhaust memory. Past the cap the live transcript still works;
-        // only the optional accurate re-pass is skipped.
-        let maxRecFrames = Int(format.sampleRate * 180)
+        // Bounded so a mic left open can't exhaust memory. Past the cap the live
+        // transcript still works; only the accurate pass is skipped.
+        let maxRecFrames = Int(format.sampleRate * Self.maxRecordingSeconds)
         let gate = DictationCaptureGate()
         captureGate = gate
         return { buf in
@@ -709,6 +770,10 @@ final class Dictation: ObservableObject {
     }
 }
 
+/// Hands the capture engine to the one task that stops it; the session awaits that
+/// task before anything else touches the engine.
+private struct EngineBox: @unchecked Sendable { let engine: AVAudioEngine }
+
 /// Wraps a freshly-allocated, unshared `AVAudioPCMBuffer` so it can be returned
 /// from a detached task to the main actor without retroactively conforming the
 /// non-Sendable framework type. The buffer is read-only after creation.
@@ -741,6 +806,10 @@ final class BufferQueue: @unchecked Sendable {
         }
         lock.unlock()
     }
+
+    /// The last minute of `levels`: enough to judge the room, and a cost that does
+    /// not grow with the recording (it is read ten times a second).
+    var recentLevels: [SpeechGate.Level] { lock.lock(); defer { lock.unlock() }; return Array(levelLog.suffix(6000)) }
 
     /// 10 ms loudness of everything pushed with `pushCapped`, in order.
     var levels: [SpeechGate.Level] { lock.lock(); defer { lock.unlock() }; return levelLog }

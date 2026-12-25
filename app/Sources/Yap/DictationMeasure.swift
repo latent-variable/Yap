@@ -27,6 +27,8 @@ enum DictationMeasure {
         var noiseDB: Float = -60
         /// The stop press, relative to the end of the last word.
         var press = 0.2
+        /// The last half second said more quietly, as people trail off.
+        var endDB: Float = 0
         /// Feed faster than real time, where only the words matter: the 0.6 s after
         /// the press then holds more audio, so never for a kind about the ending.
         var speed = 1.0
@@ -39,6 +41,7 @@ enum DictationMeasure {
         Kind(name: "quiet", sessions: 5, seconds: 20, gainDB: -25, speed: 3),
         Kind(name: "noisy", sessions: 5, seconds: 20, noiseDB: -38, speed: 3),
         Kind(name: "earlystop", sessions: 14, seconds: 6, press: -0.25),
+        Kind(name: "trailoff", sessions: 14, seconds: 6, press: -0.25, endDB: -18),
         Kind(name: "long", sessions: 3, seconds: 90, speed: 4),
         // Only when asked for (`--delay`): one at a time, in real time.
         Kind(name: "delay", sessions: 7, seconds: 5),
@@ -172,6 +175,7 @@ enum DictationMeasure {
             said += c.words
         }
         let gain = pow(10, k.gainDB / 20), noise = pow(10, k.noiseDB / 20) * 1.732 * 2
+        if k.endDB != 0 { for i in max(0, lastEnd - Int(0.5 * rate))..<samples.count { samples[i] *= pow(10, k.endDB / 20) } }
         samples += [Float](repeating: 0, count: Int(3 * rate))   // the room after the last word
         let cut = Int(cutStart * rate)
         var x: UInt32 = UInt32(index + 1)
@@ -285,13 +289,18 @@ enum DictationMeasure {
 
     private static func report(_ name: String, _ all: [Outcome], verbose: Bool) {
         guard !all.isEmpty else { return }
-        let s = all.map(\.score).reduce(Score(), +), v = all.map(\.ms).sorted()
-        func q(_ p: Double) -> Double { v[min(v.count - 1, Int(p * Double(v.count)))] }
+        let s = all.map(\.score).reduce(Score(), +)
+        // A session fed faster than real time has more to catch up on at the stop
+        // than a real one, so its delay means nothing and is not shown.
+        let live = Set(kinds.filter { $0.speed == 1 }.map(\.name))
+        let v = all.filter { live.contains($0.kind) }.map(\.ms).sorted()
+        func q(_ p: Double) -> String { v.isEmpty ? "    -" : String(format: "%5.0f", v[min(v.count - 1, Int(p * Double(v.count)))]) }
         let paths = Dictionary(grouping: all, by: { $0.stop.components(separatedBy: " in ").first ?? "?" }).mapValues(\.count)
         print(name.padding(toLength: 10, withPad: " ", startingAt: 0)
-              + String(format: "%3d %6d %5.1f  |       %5d  %6d %4d |        %5.0f %5.0f %5.0f | ",
+              + String(format: "%3d %6d %5.1f  |       %5d  %6d %4d |        ",
                        all.count, s.words, 100 * Double(s.errors) / Double(max(s.words, 1)),
-                       s.lostStart, s.lostMiddle, s.lostEnd, q(0.5), q(0.9), v.last ?? 0)
+                       s.lostStart, s.lostMiddle, s.lostEnd)
+              + "\(q(0.5)) \(q(0.9)) \(q(1)) | "
               + (name == "ALL" ? "" : paths.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
         for o in all where verbose && o.score.errors > 0 {
             print("   #\(o.index) \(o.stop)\n     said: \(o.said)\n     got:  \(o.got)")
