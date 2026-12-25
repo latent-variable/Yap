@@ -134,12 +134,17 @@ stop hotkey
   → with Accessibility, TextInsert pastes at the cursor; otherwise the transcript stays on the clipboard for ⌘V
 ```
 
-The stop press allows 0.6 seconds for the final word and the last mic buffers to
-arrive. The HUD stays red and says “Finishing…” during that window, then switches
+The stop press allows up to 0.6 seconds for the final word and the last mic buffers
+to arrive. The wait ends early, from 0.15 seconds of sound past the press, when the
+last 0.35 seconds are quiet: the speaker had already finished. If loudness cannot
+tell speech from the room, the whole window is kept, and all captured sound is
+decoded either way (`trailoff` in the measure: a quiet last word cut short by the
+press). The HUD stays red and says “Finishing…” during that window, then switches
 to “Transcribing…”. A per-session, thread-safe gate enforces the capture deadline
 inside the audio callback, even if the main actor is busy. Closing the gate waits
 for admitted writes; callbacks from an old session cannot enter the next one.
-The stop chime plays after capture is closed so it does not contaminate the tail.
+The start chime plays once the mic is recording, so a word said after it is never
+lost. The stop chime plays after capture is closed so it does not contaminate the tail.
 `--dictending <audio>` presses stop at the final word's onset while buffers keep
 arriving; `--immediate-stop` reproduces the old cutoff as the failing control.
 
@@ -147,7 +152,16 @@ When the recording has not overflowed and the batch model is usable, stop decode
 through the last captured frame. `DictationTail` retains a settled accurate head
 and decodes at least six seconds of overlap plus newer audio. Token times locate
 the audio slice; a unique three-word match joins it to the head. Short recordings,
-missing timings and uncertain joins use the full batch pass. If batch decoding
+missing timings and uncertain joins use the full batch pass.
+
+A long dictation is finished with as it goes. Once a preview pass covers 30 seconds,
+everything but its last 12 or so becomes a fixed head (`DictationTail.advance`), and
+later passes and the stop start after it, joined by the same three-word seam. If a
+new head's seam is not heard again on the next pass, the head before it comes back.
+So a pass costs the same in the tenth minute as in the first, and the recording is
+kept for 20 minutes (memory, for a mic left open). It used to be 3 minutes, past
+which the whole dictation fell back to the live text: 7.8% word errors, not 1.9%.
+ If batch decoding
 is unavailable, fails, or the recorder overflowed, stop drains the queued audio
 and finishes the streaming model; this is the only stop path that calls
 `finish()`. When accurate batch text is available, the queued live partial is

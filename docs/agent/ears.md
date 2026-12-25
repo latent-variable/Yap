@@ -13,9 +13,9 @@ Two-model design (mirrors FluidVoice), an agent must keep these straight:
   the *instant* live transcript — low latency, but lossy (cuts/misses words).
 - **Accurate batch model** (Parakeet TDT v2 English / v3 multilingual) produces
   the inserted text, and also powers a **rolling preview**: `refineLoop`
-  re-transcribes everything-so-far ~1/sec while you talk (and at once when you
+  re-transcribes what was said since the settled head (`headAfter`) ~1/sec while you talk (and at once when you
   pause), published as `Dictation.refined`. Sequential passes self-throttle (no pile-up); past the
-  180s recorder cap it falls back to the live partial. The concat runs off the
+  20-minute recorder cap it falls back to the live partial. The concat runs off the
   main actor (`Task.detached`, result wrapped in `SendableBufferBox`); only a
   cheap `frameCount` is read on main.
 - **HUD display** = `TranscriptStitch.merge(refined:partial:)`: accurate head +
