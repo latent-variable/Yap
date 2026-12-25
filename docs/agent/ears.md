@@ -45,11 +45,7 @@ Dictation needs Microphone permission.
 
 `bash scripts/dictation_measure.sh` plays recorded speech with known text through
 the real session and reports word errors, words lost at the start, middle and end,
-<<<<<<< HEAD
 and stop-to-text delay (`--delay`, in real time; `--busy 4` for a loaded Mac). It
-=======
-and stop-to-text delay (`--delay`, one at a time; `--busy 4` for a loaded Mac). It
->>>>>>> origin/main
 opens no microphone, so mic start-up is not in it: `--cut-start <ms>` shows what a
 late mic costs, and the real figure is in `yap.log` (`dictation capture:`). Most of
 the errors left on clean speech are spelling variants (gage/gauge, colour/color).

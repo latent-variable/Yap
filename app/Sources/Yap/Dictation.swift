@@ -288,13 +288,9 @@ final class Dictation: ObservableObject {
     nonisolated(unsafe) static var captureOpener: ((Dictation) throws -> Void)?
 
     /// `pressed`: when the user asked, so the log can say how much later the mic opened.
-<<<<<<< HEAD
     /// `onOpen` runs once the mic is recording.
     func startListening(pressed: Date = Date(), onOpen: @escaping @MainActor () -> Void = {},
                         shouldCapture: @escaping @MainActor () -> Bool = { true }) {
-=======
-    func startListening(pressed: Date = Date(), shouldCapture: @escaping @MainActor () -> Bool = { true }) {
->>>>>>> origin/main
         // `starting` blocks a second press during the async permission window —
         // state stays .idle until the callback, so without this two quick presses
         // would each begin capture and orphan a pump.

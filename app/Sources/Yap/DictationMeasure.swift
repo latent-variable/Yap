@@ -11,11 +11,7 @@ import Foundation
 ///
 /// Sessions are split over `--workers` processes (default 6) so a run takes a minute
 /// or two. They share the Neural Engine, so read words from such a run, and delay
-<<<<<<< HEAD
 /// from `--delay`.
-=======
-/// from `--workers 1`.
->>>>>>> origin/main
 enum DictationMeasure {
     struct Clip { let audio: URL; let words: [String]; let chapter: String }
 
@@ -31,11 +27,8 @@ enum DictationMeasure {
         var noiseDB: Float = -60
         /// The stop press, relative to the end of the last word.
         var press = 0.2
-<<<<<<< HEAD
         /// The last half second said more quietly, as people trail off.
         var endDB: Float = 0
-=======
->>>>>>> origin/main
         /// Feed faster than real time, where only the words matter: the 0.6 s after
         /// the press then holds more audio, so never for a kind about the ending.
         var speed = 1.0
@@ -48,17 +41,11 @@ enum DictationMeasure {
         Kind(name: "quiet", sessions: 5, seconds: 20, gainDB: -25, speed: 3),
         Kind(name: "noisy", sessions: 5, seconds: 20, noiseDB: -38, speed: 3),
         Kind(name: "earlystop", sessions: 14, seconds: 6, press: -0.25),
-<<<<<<< HEAD
         Kind(name: "trailoff", sessions: 14, seconds: 6, press: -0.25, endDB: -18),
         Kind(name: "long", sessions: 3, seconds: 90, speed: 4),
         // Only when asked for (`--delay`), in real time.
         Kind(name: "delay", sessions: 7, seconds: 5),
         Kind(name: "delaylong", sessions: 2, seconds: 45),
-=======
-        Kind(name: "long", sessions: 3, seconds: 90, speed: 4),
-        // Only when asked for (`--delay`): one at a time, in real time.
-        Kind(name: "delay", sessions: 7, seconds: 5),
->>>>>>> origin/main
         Kind(name: "over3min", sessions: 2, seconds: 200, speed: 5),
     ]
 
@@ -189,10 +176,7 @@ enum DictationMeasure {
             said += c.words
         }
         let gain = pow(10, k.gainDB / 20), noise = pow(10, k.noiseDB / 20) * 1.732 * 2
-<<<<<<< HEAD
         if k.endDB != 0 { for i in max(0, lastEnd - Int(0.5 * rate))..<samples.count { samples[i] *= pow(10, k.endDB / 20) } }
-=======
->>>>>>> origin/main
         samples += [Float](repeating: 0, count: Int(3 * rate))   // the room after the last word
         let cut = Int(cutStart * rate)
         var x: UInt32 = UInt32(index + 1)
@@ -236,11 +220,7 @@ enum DictationMeasure {
         }
         let only = value("--kinds").map { Set($0.split(separator: ",").map(String.init)) }
         // Longest first, dealt round the workers.
-<<<<<<< HEAD
         let jobs = kinds.filter { only?.contains($0.name) ?? (!$0.name.hasPrefix("delay")) }
-=======
-        let jobs = kinds.filter { only?.contains($0.name) ?? ($0.name != "delay") }
->>>>>>> origin/main
             .flatMap { k in (0..<k.sessions).map { (kind: k, index: $0) } }
             .sorted { $0.kind.seconds / $0.kind.speed > $1.kind.seconds / $1.kind.speed }
         if let shard = value("--shard")?.split(separator: "/").compactMap({ Int($0) }), shard.count == 2 {
