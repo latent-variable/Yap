@@ -29,12 +29,16 @@ struct BackendClient {
     var base = URL(string: "http://127.0.0.1:8766")!
     // One reused session — a computed property would spin up (and leak) a fresh
     // URLSession, with its own connection pool + delegate thread, on every call.
-    private let session: URLSession = {
+    private let session: URLSession
+
+    /// `session`: a test gives its own.
+    init(session: URLSession? = nil) {
+        if let session { self.session = session; return }
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 600
         cfg.waitsForConnectivity = false
-        return URLSession(configuration: cfg)
-    }()
+        self.session = URLSession(configuration: cfg)
+    }
 
     /// Build a request already carrying the shared-secret Bearer token. Every
     /// call to the backend goes through this — the sidecar rejects anything
@@ -262,8 +266,11 @@ struct BackendClient {
                 if let awaitCapacity, await awaitCapacity() == false { return }
             }
         }
-        if let footer {
-            guard buf.count >= footer.count, Array(buf.suffix(footer.count)) == footer else {
+        if marked || footer != nil {
+            // A marked stream says how long each stretch is, so it must end between two of
+            // them with the footer and nothing else. Every sidecar that marks sends one.
+            let whole = marked ? left == 0 && buf == footer : buf.suffix(hold).elementsEqual(footer ?? [])
+            guard whole, let footer else {
                 throw NSError(domain: "Yap", code: -1, userInfo: [
                     NSLocalizedDescriptionKey: "Synthesis stopped partway — the read is incomplete"])
             }

@@ -833,7 +833,7 @@ class TestStreamIntegrity:
         monkeypatch.setattr(server, "AUTH_TOKEN", "stream-test-token")
         calls = {"n": -1}
 
-        def fake_segment_synth(_req):
+        def fake_segment_synth(_req, _times=None):
             def synth(_text):
                 calls["n"] += 1
                 if fail_at is not None and calls["n"] >= fail_at:
@@ -861,14 +861,14 @@ class TestStreamIntegrity:
         return port, stop
 
     @staticmethod
-    def _read(port):
+    def _read(port, **more):
         """Raw HTTP so the assertion is about the actual bytes on the wire, the
         way URLSession sees them — not what an HTTP client chooses to tolerate."""
         import http.client
         import json as _json
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         body = _json.dumps({"text": "One. Two. Three. Four.", "voice": "af_heart",
-                            "speed": 1.0, "pause_scale": 1.0, "engine": "kokoro"})
+                            "speed": 1.0, "pause_scale": 1.0, "engine": "kokoro", **more})
         conn.request("POST", "/synthesize", body=body,
                      headers={"Content-Type": "application/json",
                               "Authorization": "Bearer stream-test-token"})
@@ -913,6 +913,19 @@ class TestStreamIntegrity:
         assert len(body) > 0, "audio before the failure is still delivered"
         assert not body.endswith(server.STREAM_FOOTER), \
             "a truncated read must not be marked complete"
+
+    @pytest.mark.parametrize("fail_at", [None, 2])
+    def test_a_stream_with_word_marks_ends_the_same_way(self, monkeypatch, fail_at):
+        import server
+        port, stop = self._serve(monkeypatch, fail_at=fail_at)
+        try:
+            status, headers, body = self._read(port, marks=True)
+        finally:
+            stop()
+        assert status == 200 and headers.get("x-marks") == "1"
+        assert headers.get("x-stream-footer") == server.STREAM_FOOTER.decode()
+        assert body.startswith(b"M")
+        assert body.endswith(server.STREAM_FOOTER) == (fail_at is None)
 
 
 # ── Pocket utterance padding ────────────────────────────────────────────────
