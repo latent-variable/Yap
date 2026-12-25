@@ -94,7 +94,12 @@ enum DictationMeasure {
 
     /// Word-level edit distance, then where the missing words sit. Pure, so
     /// `--selftest` covers it.
-    static func score(said: [String], got: [String]) -> Score {
+    static func score(said: [String], got: [String]) -> Score { align(said: said, got: got).score }
+
+    /// For each said word, whether anything was heard in its place.
+    static func matched(said: [String], got: [String]) -> [Bool] { align(said: said, got: got).missing.map { !$0 } }
+
+    private static func align(said: [String], got: [String]) -> (score: Score, missing: [Bool]) {
         let n = said.count, m = got.count
         var d = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
         for i in 0...n { d[i][0] = i }
@@ -119,7 +124,20 @@ enum DictationMeasure {
         for k in s.lostStart..<max(s.lostStart, n - s.lostEnd) {
             if missing[k] { run += 1 } else { if run >= 3 { s.lostMiddle += run }; run = 0 }
         }
-        return s
+        return (s, missing)
+    }
+
+    /// The longest run of said words with nothing heard for them.
+    static func longestLoss(said: [String], got: [String]) -> Int {
+        var best = 0, i = 0
+        let hit = matched(said: said, got: got)
+        while i < hit.count {
+            var j = i
+            while j < hit.count, !hit[j] { j += 1 }
+            best = max(best, j - i)
+            i = j + 1
+        }
+        return best
     }
 
     // MARK: - material
@@ -152,13 +170,16 @@ enum DictationMeasure {
         return (a * win, min((z + 1) * win, Int(b.frameLength)))
     }
 
-    struct Session: @unchecked Sendable { let audio: AVAudioPCMBuffer; let said: [String]; let lastWordEnd: Int }
+    struct Session: @unchecked Sendable { let audio: AVAudioPCMBuffer; let said: [String]; let lastWordEnd: Int
+        /// Each utterance: its words and the frames it sits between.
+        var parts: [(words: [String], from: Int, to: Int)] = []
+    }
 
     /// `index` walks the readers, so no kind leans on one voice.
     static func session(_ k: Kind, index: Int, chapters: [[Clip]], cutStart: Double) throws -> Session {
         let chapter = chapters[(index * 7) % chapters.count]
         var at = (index * 3) % chapter.count
-        var said: [String] = [], samples: [Float] = []
+        var said: [String] = [], samples: [Float] = [], parts: [(words: [String], from: Int, to: Int)] = []
         var speech = 0.0, lastEnd = 0
         let rate = 48_000.0
         while speech < k.seconds {
@@ -175,6 +196,7 @@ enum DictationMeasure {
             lastEnd = base + to - start
             speech += Double(to - from) / rate
             said += c.words
+            parts.append((c.words, base, lastEnd))
         }
         let gain = pow(10, k.gainDB / 20), noise = pow(10, k.noiseDB / 20) * 1.732 * 2
         if k.endDB != 0 { for i in max(0, lastEnd - Int(0.5 * rate))..<samples.count { samples[i] *= pow(10, k.endDB / 20) } }
@@ -188,7 +210,7 @@ enum DictationMeasure {
             x = x &* 1_664_525 &+ 1_013_904_223
             out.floatChannelData![0][i - cut] = samples[i] * gain + (Float(x >> 8) / Float(1 << 24) - 0.5) * noise
         }
-        return Session(audio: out, said: said, lastWordEnd: lastEnd - cut)
+        return Session(audio: out, said: said, lastWordEnd: lastEnd - cut, parts: parts.map { ($0.words, $0.from - cut, $0.to - cut) })
     }
 
     /// Hand the audio over in real time from its own thread, as the mic tap does,
@@ -280,18 +302,20 @@ enum DictationMeasure {
                     let s = try session(k, index: i, chapters: chapters, cutStart: 0)
                     let rate = s.audio.format.sampleRate, end = s.lastWordEnd + Int(0.4 * rate)
                     var tried = [0, 0], dropped = [0, 0], cuts: [String] = []
-                    for step in 0..<60 {
-                        let f = Double(step) / 60
+                    for step in 0..<40 {
+                        let f = Double(step) / 40
                         for mode in 0...1 {
                             let from = mode == 0 ? 0 : Int(f * Double(end - Int(7 * rate)))
                             let to = mode == 0 ? Int(8 * rate) + Int(f * Double(end - Int(8 * rate))) : end
                             guard let part = BufferQueue.concat([DictationProbe.prefix(s.audio, seconds: Double(to) / rate)], from: from) else { continue }
                             var st = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
-                            let r = score(said: s.said, got: words(try await asr.transcribe(part, decoderState: &st, language: nil).text))
+                            // Only utterances wholly inside the cut: a fragment at its edge
+                            // would otherwise match some far-off word.
+                            let inside = s.parts.filter { $0.from >= from && $0.to + Int(0.3 * rate) <= to }.flatMap(\.words)
+                            guard !inside.isEmpty else { continue }
+                            let lost = longestLoss(said: inside, got: words(try await asr.transcribe(part, decoderState: &st, language: nil).text))
                             tried[mode] += 1
-                            // Not yet said, or before the start, is lost by design; what is missing between is not.
-                            let lost = r.lostMiddle + (mode == 1 && r.lostEnd >= 2 ? r.lostEnd : 0)
-                            if lost > 0 { dropped[mode] += 1; cuts.append(String(format: "%@%.1f-%.1f:%d", mode == 0 ? "g" : "t", Double(from) / rate, Double(to) / rate, lost)) }
+                            if lost >= 3 { dropped[mode] += 1; cuts.append(String(format: "%@%.1f-%.1f:%d", mode == 0 ? "g" : "t", Double(from) / rate, Double(to) / rate, lost)) }
                         }
                     }
                     print("\(k.name) \(i) \(String(format: "%.0fs", Double(end) / rate)) grow \(dropped[0])/\(tried[0]) tail \(dropped[1])/\(tried[1]) \(cuts.prefix(14).joined(separator: " "))")
