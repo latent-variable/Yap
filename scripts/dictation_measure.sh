@@ -5,7 +5,7 @@
 # microphone and touches no running Yap.
 #
 #   bash scripts/dictation_measure.sh              # words: every kind, ~2 min
-#   bash scripts/dictation_measure.sh --delay      # delay: one at a time, ~1 min
+#   bash scripts/dictation_measure.sh --delay      # delay: two at a time in real time, ~1 min
 #   bash scripts/dictation_measure.sh --delay --busy 4   # the same on a busy Mac
 #   ... --verbose          what was said and what came back, where they differ
 #   ... --kinds quiet,pauses   only these (list: DictationMeasure.kinds)
@@ -28,7 +28,7 @@ fi
 
 args=()
 for a in "$@"; do
-  if [ "$a" = --delay ]; then args+=(--kinds delay --workers 1); else args+=("$a"); fi
+  if [ "$a" = --delay ]; then args+=(--kinds delay,delaylong --workers 2); else args+=("$a"); fi
 done
 (cd app && swift build -c release >&2)
 exec "$(cd app && swift build -c release --show-bin-path)/Yap" --dictmeasure "$SPEECH" ${args[@]+"${args[@]}"}

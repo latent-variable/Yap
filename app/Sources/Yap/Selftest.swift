@@ -281,8 +281,24 @@ enum Selftest {
                     previewText + " seventeen.")
             checkBool("uncertain seam requires full pass", plan.finish("unrelated words at the ending") == nil, true)
             checkBool("repeated seam requires full pass", plan.finish("six seven eight nine six seven eight ten") == nil, true)
+            checkEq("the seam's phrase said again later is speech",
+                    plan.finish("five six seven eight nine ten a b c d e f g h five six seven eight") ?? "",
+                    previewText.replacingOccurrences(of: " eleven twelve thirteen fourteen fifteen sixteen", with: "") + " a b c d e f g h five six seven eight")
             checkBool("empty tail requires full pass", plan.finish("") == nil, true)
         }
+        // A long dictation: the head moves up, and a second move keeps the first.
+        let h1 = DictationTail.advance(nil, text: previewText, timings: timings, covered: 10, keep: 6)
+        checkEq("a head joins what comes after it", DictationTail.join(h1, h1!.anchor.joined(separator: " ") + " more") ?? "",
+                (h1!.prefix + " " + h1!.anchor.joined(separator: " ") + " more").trimmingCharacters(in: .whitespaces))
+        checkBool("no head is the text itself", DictationTail.join(nil, "all of it") == "all of it", true)
+        checkBool("a head whose seam is gone does not join", DictationTail.join(h1, "something else entirely") == nil, true)
+        let second = h1!.anchor + (1...20).map { "w\($0)" }
+        let h2 = DictationTail.advance(h1, text: second.joined(separator: " "), timings: second.enumerated().map {
+            TokenTiming(token: ($0.offset == 0 ? "" : " ") + $0.element, tokenId: 0, startTime: Double($0.offset) + 0.4,
+                        endTime: Double($0.offset) + 0.9, confidence: 1) }, covered: 23, keep: 6)
+        checkEq("two heads lose and repeat nothing", DictationTail.join(h2, (h2?.anchor ?? []).joined(separator: " ") + " end") ?? "",
+                [h1!.prefix, second[..<16].joined(separator: " "), "end"].filter { !$0.isEmpty }.joined(separator: " "))
+        checkBool("the second head starts later in the recording", (h2?.start ?? 0) > h1!.start, true)
         checkBool("short capture uses full final pass",
                   DictationTail.plan(text: previewText, timings: timings, covered: 5) == nil, true)
         checkBool("timing text mismatch uses full final pass",

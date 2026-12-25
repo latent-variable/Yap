@@ -77,11 +77,13 @@ final class DictationController: ObservableObject {
             startTargetTracking()    // keep target live if you switch apps
             hudSession += 1
             showHUD()
-            playChime(start: true)   // immediate "now recording" feedback
             Task {
                 if !dictation.modelReady { await dictation.loadModelAwaiting(dictation.engineChoice) }
                 guard dictation.modelReady else { return }   // load failed; HUD shows error
-                dictation.startListening(pressed: pressed)
+                // The chime waits for the mic. Played first, it told people to speak
+                // while the mic was still opening (~170 ms, 50 of them the chime's own),
+                // and a word said straight away was lost.
+                dictation.startListening(pressed: pressed, onOpen: { self.playChime(start: true) })
             }
         case .listening:
             Task {
@@ -262,9 +264,9 @@ final class DictationController: ObservableObject {
         do {
             if let simulatedCapture { try await simulatedCapture(dictation) }
             else {
-                dictation.startListening {
+                dictation.startListening(shouldCapture: {
                     Prefs.shared.agentListenEnabled && self.agentSession === session && session.stopReason == nil
-                }
+                })
             }
         } catch {
             abandon()

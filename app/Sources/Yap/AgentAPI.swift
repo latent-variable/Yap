@@ -152,7 +152,7 @@ enum AgentAPI {
     /// escaping and refuses anything that is not a request for speech.
     static let maxBodyBytes = 1 << 20
     static let maxSpeakChars = 200_000
-    /// The recorder keeps 180 s; a listen has to end before it overflows.
+    /// An agent's hold on the mic is bounded well inside what the recorder keeps.
     static let maxListenSeconds = 170.0
     static let speedRange = 0.25...4.0
     static let silenceRange = 0.3...10.0
