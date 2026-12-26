@@ -1093,7 +1093,7 @@ class TestClonedVoiceRefusal:
         monkeypatch.setattr(server.pk_engine, "has_cloning", True, raising=False)
         captured = {}
         monkeypatch.setattr(server.pk_engine, "synth",
-                            lambda text, target, speed: captured.setdefault("target", target),
+                            lambda text, target, speed: captured.update(target=target) or np.zeros(8, np.float32),
                             raising=False)
         server._segment_synth(self._req("Philip"))("hi")
         assert captured["target"] == str(clip)
@@ -1105,7 +1105,7 @@ class TestClonedVoiceRefusal:
         monkeypatch.setattr(server.pk_engine, "has_cloning", False, raising=False)
         captured = {}
         monkeypatch.setattr(server.pk_engine, "synth",
-                            lambda text, target, speed: captured.setdefault("target", target),
+                            lambda text, target, speed: captured.update(target=target) or np.zeros(8, np.float32),
                             raising=False)
         name = "eve" if "eve" in CATALOG_NAMES else sorted(CATALOG_NAMES)[0]
         server._segment_synth(self._req(name))("hi")

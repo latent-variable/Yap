@@ -450,6 +450,7 @@ def wav_bytes(samples: np.ndarray) -> bytes:
 
 
 # --- app ------------------------------------------------------------------------
+import voice_levels
 import word_times
 from pocket_engine import (PocketEngine, CATALOG_NAMES,
                            cloning_weights_ready, ensure_cloning_weights_stream)
@@ -818,13 +819,17 @@ def _segment_synth(req: SynthReq, times: Optional[list] = None):
                                 "Settings ▸ Voices ▸ Clone a voice")
         else:
             raise HTTPException(400, f"voice '{req.voice}' not found")
-        return lambda text: pk_engine.synth(text, target, req.speed)
+        # A clone is a path, so it finds no level and plays as its recording does.
+        loudness = voice_levels.POCKET.get(target)
+        return lambda text: voice_levels.level(pk_engine.synth(text, target, req.speed), loudness)
     # default: Kokoro
     if engine.kokoro is None:
         engine.load()
     if engine.kokoro is None:
         raise HTTPException(503, engine.error or "engine not loaded")
-    return lambda text: engine.synth(text, req.voice, req.speed, req.lang, *([times] if times is not None else []))
+    loudness = voice_levels.KOKORO.get(req.voice)
+    return lambda text: voice_levels.level(
+        engine.synth(text, req.voice, req.speed, req.lang, *([times] if times is not None else [])), loudness)
 
 
 @app.post("/engines/pocket/warm")

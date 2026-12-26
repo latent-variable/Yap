@@ -64,6 +64,7 @@ behind one int16-PCM contract.
 | File and stderr logging | `Logger.swift` |
 | Inference server (both engines) | `backend/server.py` |
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
+| One loudness for every built-in voice: a fixed gain each, clones untouched | `backend/voice_levels.py` |
 | Which word is being heard: Kokoro's own times; Pocket's, heard back; the word's place in the text; the measure (`--wordtest`) | `backend/word_times.py`, `WordEar.swift`, `WordPlace.swift`, `WordProbe.swift` |
 
 ## Read pipeline
@@ -236,6 +237,15 @@ without an effect takes it off.
 - The user's volume is applied after the chain, so it never changes an effect's character.
 - `Yap --voicerender in.wav out.wav --pitch -3 --effect heavy-machine` writes what a
   request would sound like to a file. Listen to it there: nothing in the tests can.
+
+### Voice loudness
+
+The built-in voices come out of their models up to 20 dB apart, so the sidecar
+scales each one by a fixed gain (`backend/voice_levels.py`) before the PCM leaves
+it, for playback and WAV export alike. A fixed gain changes nothing within a
+read. A cloned voice has no entry and is passed through: its level follows the
+recording it was made from. The target is -24 LUFS, low enough that no measured
+peak reaches full scale.
 
 ### Which word is being heard
 
