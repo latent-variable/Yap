@@ -64,7 +64,7 @@ behind one int16-PCM contract.
 | File and stderr logging | `Logger.swift` |
 | Inference server (both engines) | `backend/server.py` |
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
-| One loudness for every built-in voice: a fixed gain each, clones untouched | `backend/voice_levels.py` |
+| One loudness for every built-in voice: a fixed gain each and a peak limiter, clones untouched | `backend/voice_levels.py` |
 | Which word is being heard: Kokoro's own times; Pocket's, heard back; the word's place in the text; the measure (`--wordtest`) | `backend/word_times.py`, `WordEar.swift`, `WordPlace.swift`, `WordProbe.swift` |
 
 ## Read pipeline
@@ -240,12 +240,15 @@ without an effect takes it off.
 
 ### Voice loudness
 
-The built-in voices come out of their models up to 20 dB apart, so the sidecar
-scales each one by a fixed gain (`backend/voice_levels.py`) before the PCM leaves
-it, for playback and WAV export alike. A fixed gain changes nothing within a
-read. A cloned voice has no entry and is passed through: its level follows the
-recording it was made from. The target is -24 LUFS, low enough that no measured
-peak reaches full scale.
+The built-in voices come out of their models far apart, so the sidecar scales each
+one by a fixed gain (`backend/voice_levels.py`) before the PCM leaves it, for
+playback and WAV export alike. The numbers are ISO 532-1 loudness with the lows a
+small speaker drops taken off, not LUFS: voices matched in LUFS still differed by
+several phon. The app sends the pitch it will play at, because the time-pitch unit
+plays a shifted voice quieter and the sidecar gives that back. A look-ahead
+limiter holds peaks at -4 dBFS, leaving room for the time stretch to raise them. A
+cloned voice has no entry and is passed through: its level follows the recording
+it was made from.
 
 ### Which word is being heard
 

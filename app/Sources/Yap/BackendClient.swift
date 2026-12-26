@@ -171,7 +171,8 @@ struct BackendClient {
     }
 
     private func synthRequest(_ text: String, voice: String, speed: Double,
-                              pauseScale: Double, engine: String, wav: Bool, marks: Bool = false) -> URLRequest {
+                              pauseScale: Double, engine: String, wav: Bool, marks: Bool = false,
+                              pitch: Double = 0) -> URLRequest {
         var url = base.appending(path: "synthesize")
         if wav { url.append(queryItems: [URLQueryItem(name: "format", value: "wav")]) }
         var req = authed(url)
@@ -180,6 +181,7 @@ struct BackendClient {
         var body: [String: Any] = ["text": text, "voice": voice, "speed": speed,
                                    "pause_scale": pauseScale, "engine": engine]
         if marks { body["marks"] = true }
+        if pitch != 0 { body["pitch"] = pitch }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         return req
     }
@@ -193,15 +195,19 @@ struct BackendClient {
     /// backpressure, applied all the way back to the synthesizer rather than
     /// letting it run a whole document ahead of the listener.
     ///
+    /// `pitch` is what the player will shift by, in semitones: the sidecar only
+    /// gives back the level the shift costs.
+    ///
     /// `onMark`, when given, is told what each stretch of audio is just before its
     /// first chunk. An older sidecar sends no marks and it is never called.
     func streamPCM(text: String, voice: String, speed: Double, pauseScale: Double = 1.0,
                    engine: String = "kokoro",
+                   pitch: Double = 0,
                    awaitCapacity: (@Sendable () async -> Bool)? = nil,
                    onMark: ((SegmentMark) -> Void)? = nil,
                    onChunk: @escaping (Data) -> Void) async throws {
         let req = synthRequest(text, voice: voice, speed: speed, pauseScale: pauseScale,
-                               engine: engine, wav: false, marks: onMark != nil)
+                               engine: engine, wav: false, marks: onMark != nil, pitch: pitch)
         let (bytes, response) = try await session.bytes(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw NSError(domain: "Yap", code: http.statusCode,

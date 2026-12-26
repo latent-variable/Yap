@@ -467,6 +467,7 @@ class SynthReq(BaseModel):
     pause_scale: float = Field(1.0, ge=0.0, le=10.0)    # multiplies the gaps between sentences/lines/paragraphs
     engine: str = "kokoro"      # "kokoro" | "pocket"
     marks: bool = False         # tell which text each stretch of the PCM stream is (see `synthesize`)
+    pitch: float = Field(0.0, ge=-24.0, le=24.0)        # semitones the player will shift by; only sets the level
 
 
 # Reference voice clips for the Pocket cloning engine live here.
@@ -821,7 +822,7 @@ def _segment_synth(req: SynthReq, times: Optional[list] = None):
             raise HTTPException(400, f"voice '{req.voice}' not found")
         # A clone is a path, so it finds no level and plays as its recording does.
         loudness = voice_levels.POCKET.get(target)
-        return lambda text: voice_levels.level(pk_engine.synth(text, target, req.speed), loudness)
+        return lambda text: voice_levels.level(pk_engine.synth(text, target, req.speed), loudness, req.pitch)
     # default: Kokoro
     if engine.kokoro is None:
         engine.load()
@@ -829,7 +830,7 @@ def _segment_synth(req: SynthReq, times: Optional[list] = None):
         raise HTTPException(503, engine.error or "engine not loaded")
     loudness = voice_levels.KOKORO.get(req.voice)
     return lambda text: voice_levels.level(
-        engine.synth(text, req.voice, req.speed, req.lang, *([times] if times is not None else [])), loudness)
+        engine.synth(text, req.voice, req.speed, req.lang, *([times] if times is not None else [])), loudness, req.pitch)
 
 
 @app.post("/engines/pocket/warm")
