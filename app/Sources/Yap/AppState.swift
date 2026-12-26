@@ -1131,36 +1131,41 @@ final class AppState: ObservableObject {
     @Published var installingCloning = false // fetch in flight
 
     func refreshHD() {
-        Task {
-            let e = await backend.client.engines()
-            hdInstalled = e.pocket?.installed ?? false
-            hdWarm = e.pocket?.loaded ?? false
-            cloningReady = e.pocket?.cloning ?? false
-            cloningInstalled = e.pocket?.cloning_installed ?? false
-            hdVoices = await backend.client.voices(engine: "pocket")
-            // Demote a cloned selection to a safe catalog voice ONLY when cloning
-            // is *genuinely* unavailable — i.e. the model has loaded and cloning
-            // still came back off (the weights are not on disk). Key on the *loaded*
-            // cloning verdict, never on whether the weights merely exist: the two
-            // disagree during the lazy warm-up, and demoting on the wrong one is
-            // what silently reset the user's clone on every launch. If the model
-            // just isn't warm yet, cloning is merely *pending* (the engine is lazy,
-            // so `cloning` reads false before warmHD() loads it) — leave it; warmHD()
-            // below loads the model and a follow-up refreshHD() flips it true.
-            // Demoting on pending is what silently dropped the clone on every restart.
-            let modelLoaded = e.pocket?.loaded ?? false
-            let cloningUnavailable = modelLoaded && !cloningReady
-            let selectedIsCloned = hdVoices.first(where: { $0.id == prefs.hdVoice })?.needs_cloning == true
-            if prefs.hdVoice.isEmpty || (selectedIsCloned && cloningUnavailable),
-               let v = defaultPocketVoiceId {
-                prefs.hdVoice = v
-            }
-            // Auto pre-load the Pocket model so the first read isn't a cold wait.
-            // Fires once per backend session (until loaded) when installed and
-            // either it's the active engine or auto-load is on.
-            if hdInstalled && !hdWarm && (prefs.autoLoadHD || prefs.engine == "pocket") {
-                warmHD()
-            }
+        Task { await refreshHDAsync(using: backend.client) }
+    }
+
+    /// Fetch Pocket state and apply it before returning. Callers that need the
+    /// installed status immediately after an operation must await this instead of
+    /// starting a fire-and-forget task.
+    func refreshHDAsync(using client: BackendClient) async {
+        let e = await client.engines()
+        hdInstalled = e.pocket?.installed ?? false
+        hdWarm = e.pocket?.loaded ?? false
+        cloningReady = e.pocket?.cloning ?? false
+        cloningInstalled = e.pocket?.cloning_installed ?? false
+        hdVoices = await client.voices(engine: "pocket")
+        // Demote a cloned selection to a safe catalog voice ONLY when cloning
+        // is *genuinely* unavailable — i.e. the model has loaded and cloning
+        // still came back off (the weights are not on disk). Key on the *loaded*
+        // cloning verdict, never on whether the weights merely exist: the two
+        // disagree during the lazy warm-up, and demoting on the wrong one is
+        // what silently reset the user's clone on every launch. If the model
+        // just isn't warm yet, cloning is merely *pending* (the engine is lazy,
+        // so `cloning` reads false before warmHD() loads it) — leave it; warmHD()
+        // below loads the model and a follow-up refreshHD() flips it true.
+        // Demoting on pending is what silently dropped the clone on every restart.
+        let modelLoaded = e.pocket?.loaded ?? false
+        let cloningUnavailable = modelLoaded && !cloningReady
+        let selectedIsCloned = hdVoices.first(where: { $0.id == prefs.hdVoice })?.needs_cloning == true
+        if prefs.hdVoice.isEmpty || (selectedIsCloned && cloningUnavailable),
+           let v = defaultPocketVoiceId {
+            prefs.hdVoice = v
+        }
+        // Auto pre-load the Pocket model so the first read isn't a cold wait.
+        // Fires once per backend session (until loaded) when installed and
+        // either it's the active engine or auto-load is on.
+        if hdInstalled && !hdWarm && (prefs.autoLoadHD || prefs.engine == "pocket") {
+            warmHD()
         }
     }
 
@@ -1305,7 +1310,7 @@ final class AppState: ObservableObject {
         }
         onLine("restarting engine…")
         await backend.restart()
-        refreshHD()
+        await refreshHDAsync(using: backend.client)
         onLine("Pocket ready: \(hdInstalled)")
     }
 
