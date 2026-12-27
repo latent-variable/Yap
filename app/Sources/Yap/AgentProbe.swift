@@ -434,6 +434,17 @@ enum AgentProbe {
             ok("the running listen returns with reason stopped and the words so far",
                early.json["reason"] as? String == "stopped" && (early.json["text"] as? String ?? "").lowercased().contains("fox"), early.raw)
 
+            // A stop accepted while the final pass runs is reported too, not the time limit that ended the capture.
+            dictation.simulatedCapture = feeder(clipSecs, 0)
+            let closing = Task { await self.call("POST", "/listen", #"{"max_seconds":2,"silence_seconds":10}"#) }
+            ok("a listen reaches its final pass",
+               await until(30) { [.finishing, .transcribing].contains(dictation.dictation.state) })
+            ok("a stop during the final pass is accepted", (await call("POST", "/listen/stop")).status == 200)
+            let atFinal = await closing.value
+            ok("...and the listen returns stopped, with its words",
+               atFinal.json["reason"] as? String == "stopped" && !(atFinal.json["text"] as? String ?? "").isEmpty, atFinal.raw)
+            dictation.simulatedCapture = feeder(clipSecs, 20)
+
             // The shortcut ends an agent's listen too, and does not start a second session.
             let again = Task { await self.call("POST", "/listen", #"{"max_seconds":60,"silence_seconds":10}"#) }
             ok("another listen is running", await until(30) { dictation.dictation.state == .listening })
