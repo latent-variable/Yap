@@ -944,6 +944,7 @@ final class AppState: ObservableObject {
             try await backend.client.streamPCM(text: cleaned, voice: p.voice,
                                                 speed: 1.0, pauseScale: prefs.pauseScale,
                                                 engine: p.engine,
+                                                pitch: p.pitch ?? prefs.pitch / 100,
                                                 awaitCapacity: streamGate(gen: gen),
                                                 onMark: tracker.map { t in { t.mark($0) } }) { [weak self] data in
                 guard let self, gen == self.generation else { return }
@@ -1086,6 +1087,7 @@ final class AppState: ObservableObject {
             do {
                 try await backend.client.streamPCM(text: sample, voice: activeVoice, speed: 1.0,
                                                    pauseScale: prefs.pauseScale, engine: prefs.engine,
+                                                   pitch: prefs.pitch / 100,
                                                    awaitCapacity: streamGate(gen: gen)) { [weak self] d in
                     guard let self, gen == self.generation else { return }
                     self.audio.feed(d)
