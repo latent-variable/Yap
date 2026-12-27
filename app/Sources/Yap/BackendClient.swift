@@ -287,9 +287,9 @@ struct BackendClient {
 
     /// Fetch a complete WAV (for export).
     func wav(text: String, voice: String, speed: Double, pauseScale: Double = 1.0,
-             engine: String = "kokoro") async throws -> Data {
+             engine: String = "kokoro", pitch: Double = 0) async throws -> Data {
         let req = synthRequest(text, voice: voice, speed: speed, pauseScale: pauseScale,
-                               engine: engine, wav: true)
+                               engine: engine, wav: true, pitch: pitch)
         let (data, response) = try await session.data(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw NSError(domain: "Yap", code: http.statusCode,

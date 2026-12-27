@@ -1426,13 +1426,15 @@ final class AppState: ObservableObject {
         let text = lastCleaned.isEmpty ? cleanedText(lastCaptured) : lastCleaned
         guard !text.isEmpty else { return }
         let speed = prefs.speed
+        let pitch = prefs.pitch
         Task {
             // Same as a read: the backend synthesizes at 1.0 (speech AND pauses
-            // unscaled) and the speed is applied here with the player's time-stretch.
+            // unscaled), then playback speed and pitch are applied here.
             guard let raw = try? await backend.client.wav(text: text, voice: activeVoice, speed: 1.0,
-                                                          pauseScale: prefs.pauseScale, engine: prefs.engine),
+                                                          pauseScale: prefs.pauseScale, engine: prefs.engine,
+                                                          pitch: pitch / 100),
                   let data = try? await Task.detached(priority: .userInitiated, operation: {
-                      try OfflineSpeed.apply(speed: speed, toWAV: raw)
+                      try OfflineSpeed.apply(speed: speed, pitchCents: Float(pitch), toWAV: raw)
                   }).value else {
                 status = .error("Export failed"); return
             }

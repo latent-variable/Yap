@@ -336,6 +336,8 @@ final class DictationController: ObservableObject {
         // pass, after the wait loop ended. This task is the caller's again here, so
         // Task.isCancelled is the hang-up: drop the words, never paste or record them.
         if Task.isCancelled || !Prefs.shared.agentListenEnabled { discard = true }
+        // POST /listen/stop was accepted during the final pass: it promised "stopped".
+        if let r = session.stopReason { reason = r }
         if discard {
             abandon()
             return .success(AgentListenResult(text: "", reason: "stopped", seconds: elapsed, inserted: false))

@@ -97,9 +97,9 @@ The voice runs in a local Python sidecar on `127.0.0.1`; dictation runs inside t
 
 ```bash
 bash scripts/build_app.sh && open dist/Yap.app                               # build + run
-cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap" --selftest   # Swift tests
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
+(cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap" --selftest)   # Swift tests
+(cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt)
+(cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q)
 ```
 
 ## License
