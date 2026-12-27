@@ -1,9 +1,9 @@
 import AVFoundation
 
-/// Applies the playback speed to an exported WAV, offline, through the same
-/// AVAudioUnitTimePitch the live player uses (pitch unchanged), so a saved file
-/// matches what the user heard. The backend synthesizes the export at 1.0x for
-/// both engines, exactly as it does for playback.
+/// Applies playback speed and pitch to an exported WAV, offline, through the same
+/// AVAudioUnitTimePitch the live player uses, so a saved file matches what the
+/// user heard. The backend synthesizes the export at 1.0x for both engines,
+/// exactly as it does for playback.
 enum OfflineSpeed {
     enum Failure: Error { case unreadable, render(String) }
 
@@ -12,11 +12,12 @@ enum OfflineSpeed {
 
     /// `wav` is the backend's int16 mono WAV. Returns a WAV of the same shape
     /// (int16 mono, same sample rate) at `1/speed` of the duration.
-    static func apply(speed: Double, toWAV wav: Data) throws -> Data {
-        if abs(speed - 1.0) < identityTolerance { return wav }
+    static func apply(speed: Double, pitchCents: Float = 0, toWAV wav: Data) throws -> Data {
+        if abs(speed - 1.0) < identityTolerance, abs(pitchCents) < 0.01 { return wav }
         let (samples, rate) = try decode(wav)
         if samples.isEmpty { return wav }
-        let out = try render(samples, sampleRate: rate, speed: Float(max(0.25, min(4.0, speed))))
+        let out = try render(samples, sampleRate: rate, speed: Float(max(0.25, min(4.0, speed))),
+                             cents: pitchCents)
         return encode(out, sampleRate: rate)
     }
 
