@@ -57,14 +57,15 @@ bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/readbutton.tx
 bash scripts/build_app.sh && open -n -W dist/Yap.app --stdout /tmp/capturetest.txt --args --capturetest [--legacy]; cat /tmp/capturetest.txt
 
 # security gate (CI runs it on every PR: .github/workflows/security.yml)
+cd .. # return to the repository root after the Swift probes
 bash scripts/audit-deps.sh && bash scripts/audit-code.sh
 
 # install the hash-locked backend test tools into the development venv
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt
+(cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt)
 # backend robustness suite — fast set (every code path, one cheap case each)
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q
+(cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q)
 # ...and the full net, incl. scale synthesis + Pocket/torch + CoreML (~17 min, pegs the CPU)
-cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q --runslow
+(cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q --runslow)
 
 # package a release DMG
 bash scripts/make_dmg.sh        # -> dist/Yap-<version>.dmg
