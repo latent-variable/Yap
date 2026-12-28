@@ -12,17 +12,16 @@ final class SpeechCushionTests: XCTestCase {
         var first: Double?
         var gaps: [(length: Double, inside: Bool)] = []
         var samples: [Float] = []
-        var over = 0.0
     }
 
     /// Plays what the cushion hands over, in steps of 10 ms, as the player does.
-    private func play(_ cushion: inout SpeechCushion, rate: Double = 1, _ pieces: [(at: Double, samples: [Float])]) -> Heard {
+    private func play(_ pieces: [(at: Double, samples: [Float])]) -> Heard {
+        var cushion = SpeechCushion()
         var heard = Heard(), queue: [Float] = [], next = 0, now = 0.0, dry: Double?, ended = false
-        cushion.rate = rate
-        cushion.begin(at: 0)
+        cushion.begin()
         while !ended || !queue.isEmpty {
             while next < pieces.count, pieces[next].at <= now {
-                queue += cushion.feed(pieces[next].samples, at: now, queued: Double(queue.count) / 24000)
+                queue += cushion.feed(pieces[next].samples)
                 next += 1
             }
             if next == pieces.count, !ended { queue += cushion.end(); ended = true }
@@ -30,14 +29,13 @@ final class SpeechCushionTests: XCTestCase {
                 if heard.first == nil { heard.first = now }
                 if let since = dry { heard.gaps.append((now - since, abs(heard.samples.last!) > 0.01)) }
                 dry = nil
-                let n = min(queue.count, Int(240 * rate))
+                let n = min(queue.count, 240)
                 heard.samples += queue[..<n]
                 queue.removeFirst(n)
                 if queue.isEmpty, !ended { cushion.ranDry(); dry = now + 0.01 }
             }
             now += 0.01
         }
-        heard.over = now
         return heard
     }
 
@@ -52,9 +50,9 @@ final class SpeechCushionTests: XCTestCase {
     /// As the backend sends it. Each sentence takes 2.5 s to make and 2 s to hear, so no
     /// pause can be shorter than 0.5 s, and none may be longer.
     func testBetweenSentencesItGoesOnAsSoonAsTheNextIsThere() {
-        var cushion = SpeechCushion()
         let all = sentences(10, phrase(1.8), every: 2.5)
-        let heard = play(&cushion, all)
+        let heard = play(all)
+        XCTAssertEqual(heard.first!, 2.5, accuracy: 0.011, "it starts with the first sentence, however slow")
         XCTAssertEqual(heard.samples, all.flatMap(\.samples), "every sample, in order")
         XCTAssertFalse(heard.gaps.contains(where: \.inside))
         XCTAssertEqual(heard.gaps.count, 9, "it did run dry")
@@ -64,81 +62,45 @@ final class SpeechCushionTests: XCTestCase {
 
     /// The user can set the pauses between sentences very short.
     func testAShortPauseFromTheBackendStillEndsASentence() {
-        var cushion = SpeechCushion()
-        let heard = play(&cushion, sentences(6, phrase(1.9, 0.06), every: 2.5))
+        let heard = play(sentences(6, phrase(1.9, 0.06), every: 2.5))
         XCTAssertFalse(heard.gaps.contains(where: \.inside))
         XCTAssertLessThan(heard.gaps.map(\.length).max()!, 0.58)
     }
 
     func testAfterBreakingOffInsideAPhraseItGathersMoreFirst() {
         var cushion = SpeechCushion()
-        cushion.begin(at: 0)
-        _ = cushion.feed([Float](repeating: 0.4, count: 9600), at: 0.1, queued: 0)
+        XCTAssertEqual(cushion.feed([Float](repeating: 0.4, count: 9600)).count, 9600)
         cushion.ranDry()
-        XCTAssertEqual(cushion.feed(phrase(1.8), at: 1, queued: 0), [])
-        XCTAssertEqual(cushion.feed(phrase(1.8), at: 2, queued: 0).count, 96000)
+        XCTAssertEqual(cushion.feed(phrase(1.8)), [])
+        XCTAssertEqual(cushion.feed(phrase(1.8)).count, 96000)
     }
 
     func testPiecesThatDripInStopOnlyBetweenPhrases() {
-        var cushion = SpeechCushion()
         let all = cut((0..<8).flatMap { _ in phrase(1.8) }).enumerated().map { (at: Double($0.offset) * 0.22, samples: $0.element) }
-        let heard = play(&cushion, all)
+        let heard = play(all)
         XCTAssertEqual(heard.samples, all.flatMap(\.samples))
         XCTAssertGreaterThan(heard.gaps.count, 0)
         XCTAssertFalse(heard.gaps.contains(where: \.inside))
     }
 
     func testFastSpeechStartsWithTheFirstPiecesAndNeverStops() {
-        var cushion = SpeechCushion()
-        let heard = play(&cushion, sentences(8, phrase(1.8), every: 0.2))
+        let heard = play(sentences(8, phrase(1.8), every: 0.2))
         XCTAssertEqual(heard.first!, 0.2, accuracy: 0.011)
         XCTAssertEqual(heard.gaps.count, 0)
-        XCTAssertFalse(cushion.slow)
-    }
-
-    func testAfterASlowReadTheNextStartsWithMoreAndAFastOneAtOnce() {
-        var cushion = SpeechCushion()
-        _ = play(&cushion, sentences(6, phrase(1.8), every: 2.5))
-        XCTAssertTrue(cushion.slow)
-        let slow = play(&cushion, sentences(6, phrase(1.8), every: 2.5))
-        XCTAssertEqual(slow.first!, 5, accuracy: 0.011, "two sentences in hand")
-        // The Mac is quiet again: the first sentence shows it, and nothing is waited for.
-        let fast = play(&cushion, sentences(6, phrase(1.8), every: 0.2))
-        XCTAssertEqual(fast.first!, 0.2, accuracy: 0.011)
-        XCTAssertFalse(cushion.slow)
-    }
-
-    func testSlownessIsMeasuredAgainstTheSpeedItIsHeardAt() {
-        var cushion = SpeechCushion()
-        _ = play(&cushion, rate: 1, sentences(6, phrase(1.8), every: 1.2))
-        XCTAssertFalse(cushion.slow)
-        _ = play(&cushion, rate: 2, sentences(6, phrase(1.8), every: 1.2))
-        XCTAssertTrue(cushion.slow)
-    }
-
-    func testAFullPlayerIsNotSlowSpeech() {
-        var cushion = SpeechCushion()
-        cushion.begin(at: 0)
-        for i in 0..<60 { _ = cushion.feed([Float](repeating: 0.4, count: 4800), at: 0.1, queued: Double(i) * 0.2) }
-        _ = cushion.feed(phrase(1), at: 60, queued: 0)
-        _ = cushion.end()
-        XCTAssertFalse(cushion.slow)
     }
 
     func testAShortClipIsPlayedWhenItEnds() {
-        var cushion = SpeechCushion()
         let clip = phrase(0.15, 0)
-        XCTAssertEqual(play(&cushion, [(0.1, clip)]).samples, clip)
+        XCTAssertEqual(play([(0.1, clip)]).samples, clip)
     }
 
     /// Or the stream waits for the player, and the player for the stream.
     func testSoundWithoutAnyPauseIsNotHeldForever() {
         var cushion = SpeechCushion()
-        cushion.begin(at: 0)
-        _ = cushion.feed(phrase(1), at: 0.1, queued: 0)
+        _ = cushion.feed(phrase(1))
         cushion.ranDry()
         var out = 0
-        for i in 0..<50 { out += cushion.feed([Float](repeating: 0.4, count: 4800), at: Double(i), queued: 0).count }
+        for _ in 0..<50 { out += cushion.feed([Float](repeating: 0.4, count: 4800)).count }
         XCTAssertGreaterThan(out, 0)
         XCTAssertLessThan(Double(cushion.heldSamples) / 24000, AudioPlayer.maxQueuedSeconds)
     }
@@ -146,10 +108,9 @@ final class SpeechCushionTests: XCTestCase {
     /// A word that closes for a moment ("lit·tle") is one word.
     func testAShortSilenceInsideAWordIsNoPlaceToStop() {
         var cushion = SpeechCushion()
-        cushion.begin(at: 0)
-        _ = cushion.feed(phrase(1), at: 0.1, queued: 0)
+        _ = cushion.feed(phrase(1))
         cushion.ranDry()
         let closed = [Float](repeating: 0.002, count: 2160)   // 0.09 s
-        XCTAssertEqual(cushion.feed(phrase(3.5, 0) + closed + phrase(0.5, 0), at: 1, queued: 0), [])
+        XCTAssertEqual(cushion.feed(phrase(3.5, 0) + closed + phrase(0.5, 0)), [])
     }
 }

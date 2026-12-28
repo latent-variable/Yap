@@ -145,7 +145,7 @@ final class AudioPlayer {
     var heardSeconds: Double { q.sync { heard() / 24000 } }
 
     /// Begin a fresh playback session. `cushionSeconds` of audio is buffered
-    /// before playback starts (`SpeechCushion` asks for more when speech is being made slowly).
+    /// before playback starts.
     /// `effect` lasts for this session: the next `start` without one takes it off.
     func start(volume: Float, pitchCents: Float, rate: Float, effect: VoiceEffect? = nil,
                cushionSeconds: Double = 0.35) throws {
@@ -164,7 +164,7 @@ final class AudioPlayer {
             leftoverByte = nil
             dryAt = nil
             cushion.start = max(0.05, cushionSeconds)
-            cushion.begin(at: now)
+            cushion.begin()
             player.stop()
             player.reset()
         }
@@ -227,7 +227,7 @@ final class AudioPlayer {
             // headset that would look like running dry at the start of every read.
             let taken = self.heardFrame + (self.now - self.heardAt + self.latency + 0.03) * 24000 * self.heardRate
             if self.sounding, taken >= Double(self.playedFrames) + Double(self.scheduledFrames) { self.runDry() }
-            let ready = self.cushion.feed(samples, at: self.now, queued: Double(self.scheduledFrames) / 24000)
+            let ready = self.cushion.feed(samples)
             self.schedule(ready)
             if self.primed || !ready.isEmpty { self.go() }
         }
@@ -330,7 +330,7 @@ final class AudioPlayer {
             scheduledFrames = 0
             leftoverByte = nil
             dryAt = nil
-            cushion.begin(at: now)   // drops what it still held
+            cushion.begin()   // drops what it still held
             player.stop()
             player.reset()
         }

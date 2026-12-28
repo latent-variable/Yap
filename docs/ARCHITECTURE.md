@@ -227,8 +227,7 @@ Both engines are normally many times faster than realtime. On an 18-core Mac at 
 a listener at 1.5x needs 1.5. The backend sends one whole sentence at a time, so the voice
 then stops after each one. `SpeechCushion` decides what may be played:
 
-- It starts at 0.35 s, as always, while speech is made fast enough. When the last read was
-  slow it wants 3 s in hand (as heard), unless this read's first pieces show it is fast again.
+- It starts with 0.35 s in hand, however slowly speech is being made.
 - It hands over whole phrases, up to 0.12 s of quiet or the backend's own pause, so it runs
   dry between phrases and not inside a word. There it goes on as soon as the next phrase
   is there: a short pause after a sentence sounds like a breath, a gathered one like a fault.
