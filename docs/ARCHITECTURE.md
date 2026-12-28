@@ -22,7 +22,7 @@ behind one int16-PCM contract.
 | Preprocessing / cleanup | `Preprocess.swift` |
 | Backend HTTP client | `BackendClient.swift` |
 | Backend process supervisor | `BackendManager.swift` |
-| Streaming audio engine (pre-buffer, live speed) | `AudioPlayer.swift` |
+| Streaming audio engine (live speed); when what has arrived may be played | `AudioPlayer.swift`, `SpeechCushion.swift` |
 | Reference-clip import (→ mono 24k WAV) | `AudioImport.swift` |
 | Unified voice picker (both engines) | `Views/VoiceSelector.swift` |
 | Cloned Pocket voice ID rules | `VoiceID.swift` |
@@ -219,6 +219,28 @@ HUD. `--legacy` is the old drag path, the control that fails.
 ## Audio
 
 Raw int16 mono PCM at 24 kHz streams from the backend as `application/octet-stream`. The Swift side converts to `Float32` `AVAudioPCMBuffer`s and schedules them on an `AVAudioPlayerNode` as they arrive — playback begins after the configured prebuffer cushion is queued, or on flush when a shorter stream ends. Pitch/volume/speed all run through `AVAudioUnitTimePitch` at playback (live-adjustable), so speed is real-time and identical across both engines.
+
+### Speech that is made too slowly
+
+Both engines are normally many times faster than realtime. On an 18-core Mac at a load of
+41 to 49, Kokoro fell to 0.5 to 1.5 times realtime and Pocket to about 3 (2026-12-28), and
+a listener at 1.5x needs 1.5. The backend sends one whole sentence at a time, so the voice
+then stops after each one. `SpeechCushion` decides what may be played:
+
+- It starts at 0.35 s, as always, while speech is made fast enough. When the last read was
+  slow it wants 3 s in hand (as heard), unless this read's first pieces show it is fast again.
+- After running dry it goes on with 3 s in hand, or when the stream ends.
+- It hands over whole phrases, up to 0.12 s of quiet, so it runs dry between phrases and
+  not inside a word. The first phrase is the exception: it is played as it comes, because
+  waiting for its end would delay every start.
+- The total silence is what the engine is behind; this only gathers it in fewer places.
+
+Each gap is a line in `yap.log`: `speech gap: 1.80 s`, nothing else. `SpeechGapTests` runs
+the real player, muted, and counts them.
+
+Raising the priority does not help: with Kokoro's worker threads or Pocket's thread at
+user-initiated QoS, neither was reliably faster under the same load, and a negative `nice`
+needs root.
 
 ### Voice character
 
