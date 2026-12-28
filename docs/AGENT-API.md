@@ -215,8 +215,11 @@ yap say "The build is done."          # or: echo "..." | yap say
 yap say --voice af_heart --speed 1.4 --wait "Tests passed."
 yap say --voice am_onyx --pitch -3 --effect heavy-machine "Bay doors closed."
 yap say --no-interrupt "After this one."
-yap stop | yap pause | yap resume
-yap status | yap voices
+yap stop                              # stop the current read
+yap pause                             # pause it
+yap resume                            # resume a paused read
+yap status                            # what Yap is doing now
+yap voices                            # list the voices
 yap listen --max 30 --silence 1.2     # prints the transcript
 yap listen --insert                   # also pastes it at the cursor
 yap listen --json                     # full result
