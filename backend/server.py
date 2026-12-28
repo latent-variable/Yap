@@ -12,6 +12,7 @@ Endpoints:
   GET  /voices                -> available voices grouped by language
   GET  /models                -> model file status in models dir
   POST /synthesize            -> stream raw int16 PCM mono (X-Sample-Rate header)
+  POST /prepare               -> make a text's speech ahead, held in memory for a while
   POST /synthesize?format=wav -> full WAV blob (for export)
 """
 from __future__ import annotations
@@ -435,6 +436,8 @@ class Engine:
 
 
 def pcm16(samples: np.ndarray) -> bytes:
+    if samples.dtype == np.int16:   # prepared: it is that already
+        return samples.tobytes()
     clipped = np.clip(samples, -1.0, 1.0)
     return (clipped * 32767.0).astype("<i2").tobytes()
 
@@ -454,9 +457,11 @@ import voice_levels
 import word_times
 from pocket_engine import (PocketEngine, CATALOG_NAMES,
                            cloning_weights_ready, ensure_cloning_weights_stream)
+from prepared import Prepared, Sentence
 
 engine: Engine  # set in main
 pk_engine = PocketEngine()  # optional HD/cloning engine; lazy, no torch import yet
+prepared = Prepared()
 
 
 class SynthReq(BaseModel):
@@ -1011,6 +1016,40 @@ def mark(text: str, samples: int, silence: int, times: Optional[list]) -> bytes:
     return b"M" + len(body).to_bytes(4, "little") + body
 
 
+def _prepared_key(req: SynthReq, text: str) -> tuple:
+    """Everything that changes how `text` sounds. A clone's own file is in it, because it
+    can be recorded again under the same name."""
+    clip = hd_voice_path(req.voice) if req.engine == "pocket" else None
+    return (req.engine, req.voice, clip and (clip.stat().st_mtime, pk_engine.has_cloning),
+            req.lang, req.speed, req.pitch, text)
+
+
+@app.post("/prepare")
+def prepare(req: SynthReq):
+    """Make the speech of a text that will probably be read soon, and keep it in memory
+    (prepared.py). Answers with a line for each sentence, its length in seconds. Hanging
+    up, or any read, ends it after the sentence it is at."""
+    segments = segment_text(req.text)
+    if not segments:
+        raise HTTPException(400, "no speakable text")
+    times: list = []
+    do_synth = _segment_synth(req, times)
+
+    def one(i: int) -> Sentence:
+        samples = do_synth(segments[i][0])
+        return Sentence(np.frombuffer(pcm16(samples), dtype=np.int16), times[-1] if times else None)
+
+    def gen() -> Iterator[bytes]:
+        try:
+            for made in prepared.make([_prepared_key(req, text) for text, _ in segments], one):
+                yield b"%.2f\n" % (len(made.pcm) / SAMPLE_RATE)
+        except Exception as e:  # noqa: BLE001  the read will make it, and say what is wrong
+            log.error("preparing speech failed: %s", type(e).__name__)
+            yield b"failed\n"
+
+    return StreamingResponse(gen(), media_type="text/plain")
+
+
 @app.post("/synthesize")
 def synthesize(req: SynthReq, format: str = Query("pcm")):
     if not req.text.strip():
@@ -1019,8 +1058,17 @@ def synthesize(req: SynthReq, format: str = Query("pcm")):
     segments = segment_text(req.text)
     if not segments:
         raise HTTPException(400, "no speakable text")
+    prepared.halt()   # somebody waits for this one
     times: list = []
-    do_synth = _segment_synth(req, times) if req.marks else _segment_synth(req)
+    synth = _segment_synth(req, times) if req.marks else _segment_synth(req)
+
+    def do_synth(text: str) -> np.ndarray:
+        found = prepared.get(_prepared_key(req, text)) if format != "wav" else None
+        if found is None:
+            return synth(text)
+        if req.marks:
+            times.append(found.times)
+        return found.pcm
 
     # Couple pauses to speed: faster speech -> proportionally shorter gaps, so
     # cadence stays natural at any speed. pause_scale is the user's multiplier.

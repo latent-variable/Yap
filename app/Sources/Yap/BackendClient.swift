@@ -285,6 +285,26 @@ struct BackendClient {
         if !buf.isEmpty { onChunk(Data(buf)) }
     }
 
+    /// Have the sidecar make this text's speech and hold it for a read that may come.
+    /// `onSentence` is told the length of each sentence as it is ready. Cancelling ends it
+    /// after the sentence it is at.
+    func prepare(text: String, voice: String, engine: String, pitch: Double,
+                 onSentence: @escaping (Double) -> Void) async throws {
+        var req = synthRequest(text, voice: voice, speed: 1, pauseScale: 1, engine: engine, wav: false, pitch: pitch)
+        req.url = base.appending(path: "prepare")
+        let (bytes, response) = try await session.bytes(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw NSError(domain: "Yap", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "backend HTTP \(http.statusCode)"])
+        }
+        for try await line in bytes.lines {
+            guard let seconds = Double(line) else {
+                throw NSError(domain: "Yap", code: 500, userInfo: [NSLocalizedDescriptionKey: "the engine failed"])
+            }
+            onSentence(seconds)
+        }
+    }
+
     /// Fetch a complete WAV (for export).
     func wav(text: String, voice: String, speed: Double, pauseScale: Double = 1.0,
              engine: String = "kokoro", pitch: Double = 0) async throws -> Data {

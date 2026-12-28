@@ -43,6 +43,23 @@ final class StreamEndTests: XCTestCase {
         return (marks, audio, false)
     }
 
+    func testAPreparationThatFailedIsNotAFinishedOne() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Canned.self]
+        let client = BackendClient(session: URLSession(configuration: config))
+        let made = SpeechAhead.Counter()
+        Canned.headers = [:]
+        Canned.body = Data("1.50\n2.00\n".utf8)
+        try await client.prepare(text: "x", voice: "v", engine: "kokoro", pitch: 0, onSentence: made.add)
+        XCTAssertEqual(made.made, .init(sentences: 2, seconds: 3.5))
+        Canned.body = Data("1.50\nfailed\n".utf8)
+        do {
+            try await client.prepare(text: "x", voice: "v", engine: "kokoro", pitch: 0, onSentence: made.add)
+            XCTFail("it passed for a finished one")
+        } catch {}
+        XCTAssertEqual(made.made.sentences, 3, "what came before it counts")
+    }
+
     func testAWholeMarkedStreamIsFinishedAndPlaysNothingButItsAudio() async throws {
         let r = try await read(stretch("One.", samples: 9000, silence: 500) + stretch("Two.", samples: 100, silence: 0) + Self.footer)
         XCTAssertEqual(r.marks, ["One.", "Two."])

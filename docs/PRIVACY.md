@@ -115,6 +115,10 @@ socket at `~/Library/Application Support/Yap/yap.sock`
 your Mac, web pages cannot reach it, and other macOS users cannot open it (it is
 mode `0600`). The API adds no outbound network call.
 
+A program can also have speech made before it is asked for (`/prepare`). Its sound is
+held in memory for 15 minutes at most, never on disk, and its text is not in History
+or the log.
+
 It cannot stop a program running as *you* from using it. Speaking is harmless.
 Listening is not, because those programs would borrow Yap's Microphone grant
 without macOS asking them. So listening through the API is **off by default**, the

@@ -162,6 +162,53 @@ final class AppState: ObservableObject {
         finishSpeak(activeSpeakID, .stopped)
         if !keepQueue { clearSpeakQueue() }
         generation += 1
+        ahead?.cancel()   // a read goes before anything made ahead
+    }
+
+    /// Speech being made for a read nobody asked for yet.
+    private var ahead: Task<Void, Error>?
+
+    /// Make the speech of `raw` ahead, as `speak` would read it, and return when that is
+    /// done or was stopped. It plays nothing, and History never sees it. `dictation`: what
+    /// the ears are doing.
+    func prepare(_ raw: String, options: SpeakOptions, dictation: @escaping @MainActor () -> Dictation.State) async
+        -> Result<(stopped: String?, made: SpeechAhead.Made), APIError> {
+        func refusal() -> String? {
+            SpeechAhead.refusal(.init(voice: status, waiting: speakQueue.count, dictation: dictation(),
+                                      backendReady: backend.ready, changingModels: deletingKokoro || deletingHD,
+                                      pressure: SpeechAhead.memoryPressure()))
+        }
+        if let why = refusal() { return .success((why, .init())) }
+        let params: ReadParams
+        switch Self.resolveRead(options, combined: combinedVoices, hdInstalled: hdInstalled,
+                                prefsEngine: prefs.engine, prefsVoice: prefs.voice,
+                                prefsHDVoice: prefs.hdVoice, prefsSpeed: prefs.speed) {
+        case .failure(let e): return .failure(e)
+        case .success(let p): params = p
+        }
+        let cleaned = self.cleaned(raw, options)
+        guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .failure(APIError(400, "empty_text", "Nothing left to say after cleanup."))
+        }
+        ahead?.cancel()   // one at a time, and the newest is the one that is wanted
+        let client = backend.client, pitch = params.pitch ?? prefs.pitch / 100
+        let sentences = SpeechAhead.Counter(), began = ProcessInfo.processInfo.systemUptime
+        do {
+            let stopped = try await SpeechAhead.run(refusal: refusal, make: {
+                try await client.prepare(text: cleaned, voice: params.voice, engine: params.engine, pitch: pitch, onSentence: sentences.add)
+            }, started: { ahead = $0 })
+            let made = sentences.made
+            // How much and how long, never what.
+            Log.write(String(format: "speech made ahead: %d sentences, %.1f s, in %.1f s%@", made.sentences, made.seconds,
+                             ProcessInfo.processInfo.systemUptime - began, stopped.map { " (stopped: \($0))" } ?? ""))
+            return .success((stopped, made))
+        } catch {
+            return .failure(APIError(503, "prepare_failed", "The speech could not be made ahead: \(error.localizedDescription)"))
+        }
+    }
+
+    private func cleaned(_ raw: String, _ options: SpeakOptions) -> String {
+        options.clean ? cleanedText(raw) : Preprocess.normalizeLineEndings(raw).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: agent API speaking (see AgentAPI.swift, docs/AGENT-API.md)
@@ -751,7 +798,7 @@ final class AppState: ObservableObject {
         case .success: break
         }
         // `raw` stays as sent: the word places are offsets into it. What is spoken is LF-only.
-        let cleaned = options.clean ? cleanedText(raw) : Preprocess.normalizeLineEndings(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = self.cleaned(raw, options)
         guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(APIError(400, "empty_text", "Nothing left to say after cleanup. Pass \"clean\": false to speak the text as written."))
         }
