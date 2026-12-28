@@ -27,16 +27,19 @@ final class AudioPlayer {
     // probe can assert that audio actually rendered rather than that wall-clock
     // time passed. Test-only reader: `playedSeconds`.
     private var playedFrames: UInt64 = 0
-    // Pre-buffer: hold playback until this much audio is queued, so transient
-    // slow chunks (HD generates near real-time) don't cause silence gaps.
-    private var primeFrames: AVAudioFrameCount = 8400  // ~0.35s default
+    // What has arrived and may not be played yet, and when it may.
+    private var cushion = SpeechCushion()
+    // The node has been told to play. False before the start, and after running dry.
     private var primed = false
+    // Since when there has been nothing left to play, with more to come.
+    private var dryAt: Double?
+    /// Told, on the player's queue, how many seconds each such gap lasted. Set it before
+    /// the first `start`.
+    var onGap: ((Double) -> Void)?
     // User paused. While set, incoming chunks still buffer but never (re)start
     // the node — otherwise the next streamed chunk silently un-pauses playback.
     private var paused = false
-    // Stream finished (flush called). Lets resume() tell "paused mid-stream"
-    // (let feed re-prime, preserving the cushion) from "paused after the stream
-    // ended" (play the sub-cushion remainder now, since no more audio is coming).
+    // Stream finished (flush called): running out of audio is the end, not a gap.
     private var ended = false
     // Is a playback session live? The engine's render thread + its
     // AUScheduledParameterRefresher spin continuously while the engine runs, so we
@@ -105,6 +108,7 @@ final class AudioPlayer {
         q.async {
             self.settle()
             self.heardRate = Double(r)
+            self.cushion.rate = Double(r)
         }
     }
 
@@ -129,16 +133,19 @@ final class AudioPlayer {
     /// Sound begins again, after the time it takes to come out of the chain.
     private func sound() {
         settle()
-        heardAt = now + chain.time.auAudioUnit.latency + engine.outputNode.presentationLatency
+        heardAt = now + latency
         sounding = true
     }
+
+    /// From the node to the ear, in seconds.
+    private var latency: Double { chain.time.auAudioUnit.latency + engine.outputNode.presentationLatency }
 
     /// Seconds of this read's audio (at 1.0) the listener has heard: it follows pauses,
     /// speed, the time stretch and gaps in the stream.
     var heardSeconds: Double { q.sync { heard() / 24000 } }
 
     /// Begin a fresh playback session. `cushionSeconds` of audio is buffered
-    /// before playback starts (larger for slower engines = smoother streaming).
+    /// before playback starts.
     /// `effect` lasts for this session: the next `start` without one takes it off.
     func start(volume: Float, pitchCents: Float, rate: Float, effect: VoiceEffect? = nil,
                cushionSeconds: Double = 0.35) throws {
@@ -155,7 +162,9 @@ final class AudioPlayer {
             heardFrame = 0
             sounding = false
             leftoverByte = nil
-            primeFrames = AVAudioFrameCount(max(0.05, cushionSeconds) * 24000)
+            dryAt = nil
+            cushion.start = max(0.05, cushionSeconds)
+            cushion.begin()
             player.stop()
             player.reset()
         }
@@ -185,11 +194,8 @@ final class AudioPlayer {
     func flush() {
         q.async {
             self.ended = true
-            if !self.paused && !self.primed && self.scheduledFrames > 0 {
-                self.primed = true
-                self.player.play()
-                self.sound()
-            }
+            self.schedule(self.cushion.end())
+            self.go()
         }
     }
 
@@ -207,55 +213,78 @@ final class AudioPlayer {
                 bytes.removeLast()
             }
             guard !bytes.isEmpty else { return }
-            let sampleCount = bytes.count / 2
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: self.inFormat,
-                                                frameCapacity: AVAudioFrameCount(sampleCount)) else { return }
-            buffer.frameLength = AVAudioFrameCount(sampleCount)
-            let dst = buffer.floatChannelData![0]
-            bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let samples = bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
                 // loadUnaligned, not bindMemory: Data's backing bytes aren't
                 // guaranteed 2-byte aligned, and binding Int16 to misaligned
                 // memory is UB / can crash.
-                for i in 0..<sampleCount {
-                    let v = raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)
-                    dst[i] = Float(Int16(littleEndian: v)) / 32768.0
+                (0..<raw.count / 2).map { i in
+                    Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32768.0
                 }
             }
-            let frames = buffer.frameLength
-            let myEpoch = self.epoch
-            let ranDry = self.primed && self.scheduledFrames == 0
-            // Before the new frames are counted: none of them has been heard.
-            if ranDry && self.sounding { self.sound() }
-            self.scheduledFrames += frames
-            self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                guard let self else { return }
-                self.q.async {
-                    // ignore completions from a previous session; clamp so the
-                    // unsigned counter can never underflow
-                    guard myEpoch == self.epoch else { return }
-                    self.scheduledFrames = self.scheduledFrames >= frames ? self.scheduledFrames - frames : 0
-                    self.playedFrames &+= UInt64(frames)
-                    if self.sounding {
-                        self.heardFrame = Double(self.playedFrames)
-                        self.heardAt = self.now - Self.completionLag
-                    }
+            // The node is out of audio a moment before its end is heard, and reports it a
+            // moment after. This piece must not slip in between and be played on its own.
+            // Not `heard()`, which stands at 0 until the first sound is out: with a slow
+            // headset that would look like running dry at the start of every read.
+            let taken = self.heardFrame + (self.now - self.heardAt + self.latency + 0.03) * 24000 * self.heardRate
+            if self.sounding, taken >= Double(self.playedFrames) + Double(self.scheduledFrames) { self.runDry() }
+            let ready = self.cushion.feed(samples)
+            self.schedule(ready)
+            if self.primed || !ready.isEmpty { self.go() }
+        }
+    }
+
+    // MARK: the node (on `q`)
+
+    /// Keep the node playing while it has something to play, unless the user paused.
+    private func go() {
+        guard !paused, scheduledFrames > 0, !(primed && player.isPlaying) else { return }
+        primed = true
+        player.play()
+        sound()
+        if let since = dryAt { onGap?(now - since) }
+        dryAt = nil
+    }
+
+    private func schedule(_ samples: [Float]) {
+        // In buffers of 0.2 s: `heard()` counts on them being this short.
+        for from in stride(from: 0, to: samples.count, by: 4800) {
+            schedule(samples[from..<min(samples.count, from + 4800)])
+        }
+    }
+
+    private func schedule(_ samples: ArraySlice<Float>) {
+        let frames = AVAudioFrameCount(samples.count)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: frames) else { return }
+        buffer.frameLength = frames
+        let dst = buffer.floatChannelData![0]
+        for (i, x) in samples.enumerated() { dst[i] = x }
+        let myEpoch = epoch
+        scheduledFrames += frames
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard let self else { return }
+            self.q.async {
+                // ignore completions from a previous session; clamp so the
+                // unsigned counter can never underflow
+                guard myEpoch == self.epoch else { return }
+                self.scheduledFrames = self.scheduledFrames >= frames ? self.scheduledFrames - frames : 0
+                self.playedFrames &+= UInt64(frames)
+                if self.sounding {
+                    self.heardFrame = Double(self.playedFrames)
+                    self.heardAt = self.now - Self.completionLag
                 }
-            }
-            // Start once the cushion is full; after that keep the node playing —
-            // unless paused, in which case keep buffering but stay stopped.
-            if !self.paused {
-                if !self.primed {
-                    if self.scheduledFrames >= self.primeFrames {
-                        self.primed = true
-                        self.player.play()
-                        self.sound()
-                    }
-                } else if !self.player.isPlaying {
-                    self.player.play()
-                    self.sound()
-                }
+                if self.scheduledFrames == 0 { self.runDry() }
             }
         }
+    }
+
+    /// Everything was heard and more is to come: from here the cushion says when to go on.
+    private func runDry() {
+        guard primed, !paused, !ended else { return }
+        heardFrame = Double(playedFrames) + Double(scheduledFrames)
+        sounding = false
+        primed = false
+        dryAt = now
+        cushion.ranDry()
     }
 
     func pause() {
@@ -282,16 +311,12 @@ final class AudioPlayer {
         }
         q.async {
             self.paused = false
-            if self.primed {
-                self.player.play()                       // was playing before pause
-                self.sound()
-            } else if self.ended && self.scheduledFrames > 0 {
-                self.primed = true                       // stream done: play remainder
-                self.player.play()
-                self.sound()
-            }
-            // else paused mid-prime, stream still live: leave unprimed so feed()
-            // refills the cushion before starting — avoids an undersized buffer.
+            // The user's own pause is no gap.
+            if self.dryAt != nil { self.dryAt = self.now }
+            // Its last buffer may have been reported while it was paused.
+            if self.scheduledFrames == 0 { self.runDry() }
+            // Nothing scheduled: the cushion is still filling, and feed() starts it.
+            self.go()
         }
         return true
     }
@@ -304,6 +329,8 @@ final class AudioPlayer {
             ended = false
             scheduledFrames = 0
             leftoverByte = nil
+            dryAt = nil
+            cushion.begin()   // drops what it still held
             player.stop()
             player.reset()
         }
@@ -316,7 +343,7 @@ final class AudioPlayer {
     }
 
     /// Approximate: is anything still queued?
-    var hasQueued: Bool { q.sync { scheduledFrames > 0 } }
+    var hasQueued: Bool { q.sync { scheduledFrames > 0 || cushion.heldSamples > 0 } }
 
     /// Seconds of audio scheduled but not yet played back.
     ///
@@ -328,7 +355,7 @@ final class AudioPlayer {
     /// a 46k-character document. `AppState.stream` stalls the reader while this
     /// is over `maxQueuedSeconds`, which bounds the node to ~50 buffers / ~1 MB
     /// no matter how long the text is.
-    var queuedSeconds: Double { q.sync { Double(scheduledFrames) / 24000.0 } }
+    var queuedSeconds: Double { q.sync { Double(Int(scheduledFrames) + cushion.heldSamples) / 24000.0 } }
 
     /// How far ahead of the listener we let the stream run. Far above the 0.35s
     /// prime cushion, so a stalled reader can never starve playback: at the

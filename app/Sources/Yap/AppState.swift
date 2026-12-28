@@ -233,6 +233,8 @@ final class AppState: ObservableObject {
         downloader = ModelDownloader(modelsDir: backend.modelsDir)
         hotkey.onFire = { [weak self] in self?.triggerRead() }
         TextCapture.trackFrontApp()
+        // When and how long, never what was being read.
+        audio.onGap = { Log.write(String(format: "speech gap: %.2f s", $0)) }
         // Live transport: dragging speed/pitch/volume affects audio immediately,
         // including whatever is currently streaming.
         prefs.$speed.sink { [weak self] in self?.audio.setRate(Float($0)) }.store(in: &cancellables)
