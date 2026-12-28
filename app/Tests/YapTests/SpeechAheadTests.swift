@@ -73,12 +73,16 @@ final class SpeechAheadTests: XCTestCase {
 ///
 ///     YAP_MEASURE_PORT=18790 swift test --disable-keychain --filter SpeechAheadMeasure
 final class SpeechAheadMeasure: XCTestCase {
-    private static let text = """
-        The build is done. Two of the tests were slow, so I ran them again. \
-        Nothing changed in the part that you use every day. \
-        It is ready when you are, and it takes about a minute to install. \
-        I would start with the short one. Then we look at the rest together.
+    /// Every sentence has the number in it: one that was made for an earlier turn would be
+    /// found, and the read "before" would not be one.
+    private static func text(_ n: Int) -> String {
         """
+        Build \(n) is done. Two of its \(n) tests were slow, so I ran them again. \
+        Nothing changed in the \(n) parts that you use every day. \
+        It is ready when you are, and it takes about \(n) minutes to install. \
+        I would start with number \(n), the short one. Then we look at the other \(n) together.
+        """
+    }
 
     private struct Heard { var first = 0.0, gaps: [Double] = [] }
 
@@ -117,18 +121,17 @@ final class SpeechAheadMeasure: XCTestCase {
         }
         for (engine, voice) in [("kokoro", "af_alloy"), ("pocket", "michael")] {
             _ = try await read(client, "Ready.", engine, voice, rate: 1)   // loads it
-            for turn in 0..<3 {
-                // Another text each time, or the one before would already have made it.
-                let text = "Turn \(turn). " + Self.text
-                told("\(voice) before", try await read(client, text, engine, voice, rate: 1.5))
+            for turn in 0..<5 {
+                told("\(voice) before", try await read(client, Self.text(20 + turn), engine, voice, rate: 1.5))
+                let text = Self.text(30 + turn)
                 let made = SpeechAhead.Counter(), began = ProcessInfo.processInfo.systemUptime
                 try await client.prepare(text: text, voice: voice, engine: engine, pitch: 0, onSentence: made.add)
                 print(String(format: "AHEAD %@ made %.1f s of speech in %.1f s", voice, made.made.seconds, ProcessInfo.processInfo.systemUptime - began))
                 told("\(voice) after", try await read(client, text, engine, voice, rate: 1.5))
                 // He presses for one while another is being made.
-                let other = Task { try await client.prepare(text: "Other \(turn). " + Self.text, voice: voice, engine: engine, pitch: 0) { _ in } }
+                let other = Task { try await client.prepare(text: Self.text(40 + turn), voice: voice, engine: engine, pitch: 0) { _ in } }
                 try await Task.sleep(nanoseconds: 300_000_000)
-                told("\(voice) during another", try await read(client, "Pressed \(turn). " + Self.text, engine, voice, rate: 1.5))
+                told("\(voice) during another", try await read(client, Self.text(50 + turn), engine, voice, rate: 1.5))
                 other.cancel()
             }
         }
