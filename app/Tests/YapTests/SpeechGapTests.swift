@@ -81,7 +81,6 @@ final class SpeechGapTests: XCTestCase {
         // The first phrase is played as it comes, so it alone can break off, once. The
         // backend never sends one like this: it sends whole sentences.
         XCTAssertLessThanOrEqual(heard.inside.count, 1, "it does not come in crumbs")
-        XCTAssertLessThanOrEqual(heard.inside.count + heard.between.count, 3)
     }
 
     /// As the backend sends it: a whole sentence at once, then nothing until the next is made.
@@ -89,6 +88,8 @@ final class SpeechGapTests: XCTestCase {
         let heard = try await play("sentences, 0.8x", (0..<Self.phrases).flatMap { n in Self.phrase.map { (Double(n) * 2.5, $0) } })
         XCTAssertEqual(heard.sounded, Self.sound * Double(Self.phrases), accuracy: 0.3, "all of it is heard")
         XCTAssertEqual(heard.inside.count, 0, "it never stops inside a phrase")
+        // Each sentence is 0.5 s late. The rest is room for a busy Mac.
+        XCTAssertLessThan(heard.between.max() ?? 0, 0.7, "it goes on as soon as the next is there")
     }
 
     func testSpeechThatIsMadeFastStartsAtOnceAndNeverStops() async throws {

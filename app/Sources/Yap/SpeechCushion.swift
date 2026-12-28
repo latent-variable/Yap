@@ -2,7 +2,7 @@ import Foundation
 
 /// Decides when speech that has arrived may be played. On a busy Mac speech can be made
 /// slower than it is heard, and then it has to stop somewhere: this puts the stops
-/// between phrases, a few longer ones instead of many short ones.
+/// between phrases, each as short as it can be.
 ///
 /// No audio and no clock of its own: `AudioPlayer` holds it on its queue, tests run it.
 struct SpeechCushion {
@@ -11,9 +11,8 @@ struct SpeechCushion {
     /// How fast it is listened to.
     var rate = 1.0
 
-    /// Seconds in hand, as they are heard, before going on after running dry, or before
-    /// starting when speech is being made slowly.
-    /// More than one sentence, so it does not stop after every one.
+    /// Seconds in hand, as they are heard, before going on after running dry inside a
+    /// phrase, or before starting when speech is being made slowly.
     static let refill = 3.0
     /// Never hold more than this, whether or not a phrase has ended in it. Under
     /// `AudioPlayer.maxQueuedSeconds`, or the stream would wait for the player and the
@@ -21,12 +20,17 @@ struct SpeechCushion {
     static let most = 8.0
     /// This long this quiet is between phrases. A word can close for up to about 0.1 s.
     private static let quietSamples = 2880, quietLevel: Float = 0.008
+    /// Nothing at all, this long, is the pause the backend puts after a sentence, however
+    /// short the user has set it.
+    private static let silentSamples = 1200
     /// Made this much faster than heard is fast enough.
     private static let margin = 1.3
 
     private var held: [Float] = []
     private var whole = 0           // how much of `held` ends with a phrase
     private var quiet = 0           // samples of quiet at its end
+    private var silent = 0          // samples of nothing at all at its end
+    private var cut = false         // what was handed over last ends inside a phrase
     private var waiting = true      // nothing plays until there is enough in hand
     private var dry = false         // ... because it ran out, not because it is the start
     private var through = false     // the first phrase is played as it comes
@@ -43,8 +47,8 @@ struct SpeechCushion {
     /// A new read, asked for at `now`.
     mutating func begin(at now: Double) {
         judge()
-        (held, whole, quiet) = ([], 0, 0)
-        (waiting, dry, through) = (true, false, false)
+        (held, whole, quiet, silent) = ([], 0, 0, 0)
+        (waiting, dry, through, cut) = (true, false, false, false)
         (made, spent, last, full) = (0, 0, now, false)
     }
 
@@ -65,10 +69,12 @@ struct SpeechCushion {
         for x in samples {
             held.append(x)
             quiet = abs(x) < Self.quietLevel ? quiet + 1 : 0
-            if quiet >= Self.quietSamples { whole = held.count }
+            silent = x == 0 ? silent + 1 : 0
+            if quiet >= Self.quietSamples || silent >= Self.silentSamples { whole = held.count }
         }
         if waiting {
-            let ready = Double(whole) / 24000 >= enough
+            // Between two phrases a pause is a breath: the next one is played once it is there.
+            let ready = dry && !cut ? whole > 0 : Double(whole) / 24000 >= enough
             if !dry && Double(held.count) / 24000 >= start && (!slow || fast) {
                 // As soon as ever: the rest of this phrase is made already, and on its way.
                 waiting = false
@@ -104,6 +110,7 @@ struct SpeechCushion {
             held.removeFirst(n)
             whole = max(0, whole - n)
         }
+        cut = n > whole
         return Array(held[..<n])
     }
 }

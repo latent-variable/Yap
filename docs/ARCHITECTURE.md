@@ -229,11 +229,13 @@ then stops after each one. `SpeechCushion` decides what may be played:
 
 - It starts at 0.35 s, as always, while speech is made fast enough. When the last read was
   slow it wants 3 s in hand (as heard), unless this read's first pieces show it is fast again.
-- After running dry it goes on with 3 s in hand, or when the stream ends.
-- It hands over whole phrases, up to 0.12 s of quiet, so it runs dry between phrases and
-  not inside a word. The first phrase is the exception: it is played as it comes, because
-  waiting for its end would delay every start.
-- The total silence is what the engine is behind; this only gathers it in fewer places.
+- It hands over whole phrases, up to 0.12 s of quiet or the backend's own pause, so it runs
+  dry between phrases and not inside a word. There it goes on as soon as the next phrase
+  is there: a short pause after a sentence sounds like a breath, a gathered one like a fault.
+- The first phrase is the exception: it is played as it comes, because waiting for its end
+  would delay every start. If it breaks off, it goes on with 3 s in hand or when the stream
+  ends, so it does not come in crumbs.
+- The total silence is what the engine is behind; this only decides where it falls.
 
 Each gap is a line in `yap.log`: `speech gap: 1.80 s`, nothing else. `SpeechGapTests` runs
 the real player, muted, and counts them.

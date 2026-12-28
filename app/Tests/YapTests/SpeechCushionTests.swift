@@ -49,14 +49,34 @@ final class SpeechCushionTests: XCTestCase {
         (0..<n).flatMap { i in cut(one).map { (Double(i + 1) * every, $0) } }
     }
 
-    func testRunningDryStopsLessOftenAndOnlyBetweenPhrases() {
+    /// As the backend sends it. Each sentence takes 2.5 s to make and 2 s to hear, so no
+    /// pause can be shorter than 0.5 s, and none may be longer.
+    func testBetweenSentencesItGoesOnAsSoonAsTheNextIsThere() {
         var cushion = SpeechCushion()
-        let one = phrase(1.8), all = sentences(10, one, every: 2.5)
+        let all = sentences(10, phrase(1.8), every: 2.5)
         let heard = play(&cushion, all)
         XCTAssertEqual(heard.samples, all.flatMap(\.samples), "every sample, in order")
         XCTAssertFalse(heard.gaps.contains(where: \.inside))
-        XCTAssertGreaterThan(heard.gaps.count, 0, "it did run dry")
-        XCTAssertLessThanOrEqual(heard.gaps.count, 5, "one stop a sentence would be nine")
+        XCTAssertEqual(heard.gaps.count, 9, "it did run dry")
+        XCTAssertLessThan(heard.gaps.map(\.length).max()!, 0.53)
+        XCTAssertLessThan(heard.gaps.map(\.length).reduce(0, +), 9 * 0.53)
+    }
+
+    /// The user can set the pauses between sentences very short.
+    func testAShortPauseFromTheBackendStillEndsASentence() {
+        var cushion = SpeechCushion()
+        let heard = play(&cushion, sentences(6, phrase(1.9, 0.06), every: 2.5))
+        XCTAssertFalse(heard.gaps.contains(where: \.inside))
+        XCTAssertLessThan(heard.gaps.map(\.length).max()!, 0.58)
+    }
+
+    func testAfterBreakingOffInsideAPhraseItGathersMoreFirst() {
+        var cushion = SpeechCushion()
+        cushion.begin(at: 0)
+        _ = cushion.feed([Float](repeating: 0.4, count: 9600), at: 0.1, queued: 0)
+        cushion.ranDry()
+        XCTAssertEqual(cushion.feed(phrase(1.8), at: 1, queued: 0), [])
+        XCTAssertEqual(cushion.feed(phrase(1.8), at: 2, queued: 0).count, 96000)
     }
 
     func testPiecesThatDripInStopOnlyBetweenPhrases() {
@@ -129,6 +149,7 @@ final class SpeechCushionTests: XCTestCase {
         cushion.begin(at: 0)
         _ = cushion.feed(phrase(1), at: 0.1, queued: 0)
         cushion.ranDry()
-        XCTAssertEqual(cushion.feed(phrase(3.5, 0.09) + phrase(0.5, 0), at: 1, queued: 0), [])
+        let closed = [Float](repeating: 0.002, count: 2160)   // 0.09 s
+        XCTAssertEqual(cushion.feed(phrase(3.5, 0) + closed + phrase(0.5, 0), at: 1, queued: 0), [])
     }
 }
