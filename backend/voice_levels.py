@@ -6,8 +6,9 @@ with no entry here (a clone follows its own recording) is left as it is.
 
 The numbers are ISO 532-1 time-varying loudness (N5, in phon) of what each model
 returns at speed 1.0 (Pocket after `trim_padding`), with what a small speaker drops
-(below 180 Hz) taken off, averaged over several texts in its language. Not LUFS:
-voices matched in LUFS still differed by several phon. Measure again with
+(below 180 Hz) taken off, averaged over several texts: a Kokoro voice in its own
+language, every Pocket catalog voice in English, the only model Yap loads for it. Not
+LUFS: voices matched in LUFS still differed by several phon. Measure again with
 `scripts/measure_voice_levels.py` if a model or its voices file changes, or a voice
 is added (`test_every_pocket_catalog_voice_has_a_level`).
 """

@@ -61,6 +61,7 @@ def render(out: Path):
     every = {"kokoro": server.engine.voices(), "pocket": [v for v, _ in server.pk_engine.voices()]}
     for engine, voices in every.items():
         for voice in voices:
+            # Pocket reads English whatever the voice is tagged: only its English model is loaded.
             lang = server.lang_for_voice(voice) if engine == "kokoro" else "en"
             synth = server._segment_synth(server.SynthReq(text="-", voice=voice, engine=engine))
             for i, text in enumerate(TEXTS["en" if lang.startswith("en") else lang]):
