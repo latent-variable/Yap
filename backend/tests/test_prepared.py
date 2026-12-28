@@ -142,6 +142,19 @@ def test_a_prepared_read_is_the_same_to_the_last_byte_and_makes_nothing(made, ma
     assert made == []
 
 
+def test_a_failure_is_told_and_what_was_made_before_it_stays(made, monkeypatch):
+    def bound(req, times=None):
+        def synth(text):
+            if "second" in text:
+                raise RuntimeError("no")
+            return np.zeros(240, dtype=np.float32)
+        return synth
+
+    monkeypatch.setattr(server, "_segment_synth", bound)
+    assert body(server.prepare(server.SynthReq(text=TEXT, voice="af_heart"))) == b"0.01\nfailed\n"
+    assert server.prepared.bytes == 480
+
+
 def test_a_read_that_begins_later_uses_the_rest(made):
     body(server.prepare(server.SynthReq(text=TEXT, voice="af_heart")))
     made.clear()

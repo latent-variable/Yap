@@ -297,7 +297,12 @@ struct BackendClient {
             throw NSError(domain: "Yap", code: http.statusCode,
                           userInfo: [NSLocalizedDescriptionKey: "backend HTTP \(http.statusCode)"])
         }
-        for try await line in bytes.lines { if let seconds = Double(line) { onSentence(seconds) } }
+        for try await line in bytes.lines {
+            guard let seconds = Double(line) else {
+                throw NSError(domain: "Yap", code: 500, userInfo: [NSLocalizedDescriptionKey: "the engine failed"])
+            }
+            onSentence(seconds)
+        }
     }
 
     /// Fetch a complete WAV (for export).

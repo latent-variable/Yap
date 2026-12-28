@@ -1045,6 +1045,7 @@ def prepare(req: SynthReq):
                 yield b"%.2f\n" % (len(made.pcm) / SAMPLE_RATE)
         except Exception as e:  # noqa: BLE001  the read will make it, and say what is wrong
             log.error("preparing speech failed: %s", type(e).__name__)
+            yield b"failed\n"
 
     return StreamingResponse(gen(), media_type="text/plain")
 
