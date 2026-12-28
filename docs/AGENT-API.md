@@ -151,6 +151,28 @@ and a late start are in them. `rough` marks a word the cleanup rewrote: the plac
 what it was rewritten from. Nulls mean that Yap cannot say which of your words is being
 heard: a custom rule put it in, or its time is not sure. Light nothing then. Only the request that sent the words is told, and nothing is kept.
 
+### `POST /prepare`
+
+Have the speech of a text made now, without playing it, because it will probably be
+asked for. On a busy Mac speech can be made slower than it is heard; a `/speak` of a
+prepared text starts at once and does not pause.
+
+| Field | |
+|---|---|
+| `text` | required, as for `/speak` |
+| `voice`, `engine`, `pitch`, `clean` | give what the `/speak` will give, or it is another sound. `speed` and `effect` are applied as it plays, and are not taken here |
+
+The answer comes when it is over: `{"outcome":"finished","sentences":5,"seconds":18.2}`.
+It is `"stopped"`, with a `reason`, when Yap had something else to do, at the start or
+in the middle: `speaking`, `dictating`, `memory` (the Mac is short of it), `not_ready`,
+or `gone` (you hung up, which stops it). What was made until then is kept.
+
+Any read goes first and ends it, after the sentence it is at; a newer `/prepare`
+replaces an older one. Yap keeps about three minutes of speech, for 15 minutes, in
+memory only: nothing is written to disk or to History, and the log gets how many
+sentences and how long they took. The sound is found again by sentence, so a `/speak`
+that begins in the middle uses the rest.
+
 ### `POST /stop`, `POST /pause`, `POST /resume`
 
 No body. Each returns `{"state":"idle|reading|paused|…"}`; `/pause` and

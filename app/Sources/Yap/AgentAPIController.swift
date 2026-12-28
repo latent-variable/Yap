@@ -77,6 +77,7 @@ final class AgentAPIController {
         case .status: return .json(statusObject())
         case .voices: return .json(voicesObject())
         case .speak: return await speak(req)
+        case .prepare: return await prepare(req)
         case .stop:
             let was = state.status
             state.stop()
@@ -137,6 +138,27 @@ final class AgentAPIController {
         out["outcome"] = outcome.name
         if case .error(let m) = outcome { out["error"] = m }
         return .json(out)
+    }
+
+    private func prepare(_ req: HTTPRequest) async -> HTTPResponse {
+        guard prefs.voiceEnabled else {
+            return .error(APIError(403, "voice_disabled", "Reading aloud is turned off in Yap's settings."))
+        }
+        let r: SpeakRequest
+        switch AgentAPI.parsePrepare(req.body) {
+        case .failure(let e): return .error(e)
+        case .success(let v): r = v
+        }
+        let ears = dictation
+        let options = AppState.SpeakOptions(engine: r.engine, voice: r.voice, pitch: r.pitch, clean: r.clean)
+        switch await state.prepare(r.text, options: options, dictation: { ears.dictation.state }) {
+        case .failure(let e): return .error(e)
+        case .success(let (stopped, made)):
+            var out: [String: Any] = ["outcome": stopped == nil ? "finished" : "stopped", "sentences": made.sentences,
+                                      "seconds": AgentAPI.decimal(made.seconds, places: 1)]
+            if let stopped { out["reason"] = stopped }
+            return .json(out)
+        }
     }
 
     /// A line for every word as it is heard, then the outcome. On the connection that

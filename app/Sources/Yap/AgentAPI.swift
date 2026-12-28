@@ -110,7 +110,7 @@ enum HTTPHeadResult: Equatable {
 }
 
 enum AgentRoute: String, CaseIterable {
-    case status, voices, speak, stop, pause, resume, listen, listenStop
+    case status, voices, speak, prepare, stop, pause, resume, listen, listenStop
 
     var method: String {
         switch self {
@@ -123,6 +123,7 @@ enum AgentRoute: String, CaseIterable {
         case .status: return "/status"
         case .voices: return "/voices"
         case .speak: return "/speak"
+        case .prepare: return "/prepare"
         case .stop: return "/stop"
         case .pause: return "/pause"
         case .resume: return "/resume"
@@ -358,9 +359,15 @@ enum AgentAPI {
         return .success(d)
     }
 
-    static func parseSpeak(_ body: Data) -> Result<SpeakRequest, APIError> {
+    /// What decides the sound that is made. Speed and effect are applied as it plays.
+    static func parsePrepare(_ body: Data) -> Result<SpeakRequest, APIError> {
+        parseSpeak(body, allowed: ["text", "voice", "engine", "pitch", "clean"])
+    }
+
+    static func parseSpeak(_ body: Data, allowed: Set<String> = ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait", "words"])
+        -> Result<SpeakRequest, APIError> {
         let obj: [String: Any]
-        switch jsonObject(body, allowed: ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait", "words"]) {
+        switch jsonObject(body, allowed: allowed) {
         case .failure(let e): return .failure(e)
         case .success(let o): obj = o
         }
