@@ -7,7 +7,8 @@ final class SpeechAheadTests: XCTestCase {
     func testOnlyWhileNothingElseHappensAndMemoryIsNormal() {
         func why(_ change: (inout SpeechAhead.Now) -> Void) -> String? { var n = free; change(&n); return SpeechAhead.refusal(n) }
         XCTAssertNil(SpeechAhead.refusal(free))
-        for voice in [Status.reading, .paused, .loadingModel, .capturing, .error("x")] { XCTAssertEqual(why { $0.voice = voice }, "speaking") }
+        for voice in [Status.reading, .paused, .loadingModel, .capturing] { XCTAssertEqual(why { $0.voice = voice }, "speaking") }
+        XCTAssertNil(why { $0.voice = .error("x") })
         XCTAssertEqual(why { $0.waiting = 1 }, "speaking")
         for ears in [Dictation.State.loadingModel, .listening, .finishing, .transcribing, .error("x")] { XCTAssertEqual(why { $0.dictation = ears }, "dictating") }
         XCTAssertEqual(why { $0.backendReady = false }, "not_ready")
