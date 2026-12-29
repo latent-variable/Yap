@@ -169,13 +169,15 @@ enum TextCapture {
     static let lateCopySeconds = 3.0
     @MainActor private static var ownWrites = 0
 
-    /// The next text copied within `seconds` that is not `isRepeat`, or nil. Ends
+    /// The next text copied after change `count`, within `seconds`, that is not
+    /// `isRepeat`, or nil. `count` is what the refused press saw, so a copy landing
+    /// before this starts is not missed, and what was there already is not read. Ends
     /// when `live` says so, and when Yap writes the clipboard itself (dictation's
     /// paste): that text is not to be read aloud.
-    @MainActor static func lateCopy(on pb: NSPasteboard, within seconds: Double = lateCopySeconds,
+    @MainActor static func lateCopy(on pb: NSPasteboard, after count: Int, within seconds: Double = lateCopySeconds,
                                     live: @MainActor () -> Bool,
                                     isRepeat: @MainActor (String) -> Bool) async -> String? {
-        var seen = pb.changeCount
+        var seen = count
         let own = ownWrites
         let deadline = ProcessInfo.processInfo.systemUptime + seconds
         while ProcessInfo.processInfo.systemUptime < deadline {
@@ -192,7 +194,7 @@ enum TextCapture {
     @MainActor private static var copyRecords: [String: CopyRecord] = [:]
 
     /// The pasteboard's change count when the last capture finished.
-    @MainActor private static var lastSeenChangeCount: Int?
+    @MainActor private(set) static var lastSeenChangeCount: Int?
 
     /// Skip the ⌘C only when BOTH hold:
     /// - it has failed in this app 3 times and never once worked this run, or 5

@@ -56,14 +56,28 @@ final class CopyLandsTests: XCTestCase {
 
     // After a press refused as a repeat.
 
-    private func late(live: @MainActor () -> Bool = { true }) async -> String? {
-        await TextCapture.lateCopy(on: pb, within: 0.6, live: live) { $0 == "the text from last time" }
+    private func late(after count: Int? = nil, live: @MainActor () -> Bool = { true }) async -> String? {
+        await TextCapture.lateCopy(on: pb, after: count ?? pb.changeCount, within: 0.6, live: live) { $0 == "the text from last time" }
     }
 
     func testTheNewTextIsReadWhenItArrivesAfterTheRefusal() async {
         copy(clearedAfter: 0.2, writtenAfter: 0.3)
         let text = await late()
         XCTAssertEqual(text, "the new highlight")
+    }
+
+    func testACopyLandingBeforeTheWaitStartsIsRead() async {
+        let seen = pb.changeCount
+        pb.clearContents(); pb.setString("the new highlight", forType: .string)
+        let text = await late(after: seen)
+        XCTAssertEqual(text, "the new highlight")
+    }
+
+    /// The refused text can be a selection, with something else on the clipboard.
+    func testWhatWasOnTheClipboardAlreadyIsNotRead() async {
+        pb.clearContents(); pb.setString("copied an hour ago", forType: .string)
+        let text = await late()
+        XCTAssertNil(text)
     }
 
     func testTheOldTextCopiedAgainIsNotTheNewOne() async {

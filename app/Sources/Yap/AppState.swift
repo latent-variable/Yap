@@ -723,7 +723,8 @@ final class AppState: ObservableObject {
     /// not arrived yet. When it does, read it, so the press need not be made again.
     /// Any newer press or read ends the wait.
     private func readLateCopy(gen: Int) async {
-        let late = await TextCapture.lateCopy(on: .general, live: { gen == self.generation }) {
+        guard let seen = TextCapture.lastSeenChangeCount else { return }
+        let late = await TextCapture.lateCopy(on: .general, after: seen, live: { gen == self.generation }) {
             self.cleanedText($0) == self.lastReadCleaned
         }
         guard let late, gen == generation else { return }
