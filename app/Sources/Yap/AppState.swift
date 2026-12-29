@@ -638,7 +638,11 @@ final class AppState: ObservableObject {
             // for copy-on-select terminals, where selecting already put the text
             // there; the tradeoff is that with nothing selected it may read a
             // stale clipboard (use "Selected text" for strict selection-only).
-            let grabbed = await TextCapture.capture(mode: prefs.captureMode, allowCopySkip: true)
+            let grabbed = await TextCapture.capture(mode: prefs.captureMode, allowCopySkip: true) { old in
+                // Only for a press that would be refused as a repeat: while
+                // playing, the same text means stop, and that must not wait.
+                !forced && !wasPlaying && self.cleanedText(old) == self.lastReadCleaned
+            }
             if !grabbed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 capture = grabbed
             } else {
@@ -692,6 +696,7 @@ final class AppState: ObservableObject {
             Log.write("read guard: capture identical to last read -> warn (possible wrong window)")
             refusePress("Same text as last read", idleAfter: 4)
             startNextQueued()   // the line waited on this capture; don't strand it
+            if source == .auto { await readLateCopy(gen: gen) }
             return
         }
         lastWarningTime = 0
@@ -711,6 +716,26 @@ final class AppState: ObservableObject {
             return
         }
 
+        await stream(cleaned, gen: gen)
+    }
+
+    /// A press refused as a repeat was mostly meant for a highlight whose copy had
+    /// not arrived yet. When it does, read it, so the press need not be made again.
+    /// Any newer press or read ends the wait.
+    private func readLateCopy(gen: Int) async {
+        guard let seen = TextCapture.lastSeenChangeCount else { return }
+        let late = await TextCapture.lateCopy(on: .general, after: seen, live: { gen == self.generation }) {
+            self.cleanedText($0) == self.lastReadCleaned
+        }
+        guard let late, gen == generation else { return }
+        let cleaned = cleanedText(late)
+        guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Log.write("read guard: the new copy arrived after the warning, reading it (\(late.count) chars)")
+        TextCapture.noteClipboardRead()
+        lastWarningTime = 0
+        lastCaptured = late
+        lastCleaned = cleaned
+        lastMethod = .clipboard
         await stream(cleaned, gen: gen)
     }
 

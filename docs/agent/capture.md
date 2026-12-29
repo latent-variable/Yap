@@ -25,6 +25,6 @@ the selection (when Accessibility allows), else the clipboard, in every mode, an
 (`triggerRead(forced:)`; Lino, 2026-10-23).
 
 **In Auto, a ⌘C that never works in an app is skipped only for a fresh copy
-(waiting, or landing in 250 ms)** (Claude Code fullscreen), and **a refused read press shows a
+(waiting, or landing within a moment)** (Claude Code fullscreen), and **a refused read press shows a
 `Notice` that must never take focus.** Rules and why: `docs/ARCHITECTURE.md`,
 *Read pipeline*. Test: `--capturetest`.

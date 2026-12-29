@@ -235,13 +235,17 @@ enum Selftest {
             checkEq("an app never tried is not skipped", skip(nil, true), "copy")
             var learnedWrong = claude
             learnedWrong = TextCapture.noting(learnedWrong, worked: true)
-            for _ in 0..<10 { learnedWrong = TextCapture.noting(learnedWrong, worked: false) }
-            checkEq("one success keeps an app off the skip list", skip(learnedWrong, true), "copy")
+            for _ in 0..<4 { learnedWrong = TextCapture.noting(learnedWrong, worked: false) }
+            checkEq("after a success four misses do not skip", skip(learnedWrong, true), "copy")
+            checkEq("the fifth in a row does", skip(TextCapture.noting(learnedWrong, worked: false), true), "skip")
+            checkEq("a success in between starts the count again",
+                    skip(TextCapture.noting(TextCapture.noting(learnedWrong, worked: true), worked: false), true), "copy")
             func settles(_ r: R?, _ changed: Bool?) -> String { TextCapture.settlesFirst(r, clipboardChanged: changed) ? "wait" : "go" }
             checkEq("an app where ⌘C never works waits for its copy", settles(claude, false), "wait")
             checkEq("and waits for a newer one over a fresh copy", settles(claude, true), "wait")
             checkEq("the first press of a run does not wait", settles(claude, nil), "go")
             checkEq("an app never tried does not wait", settles(nil, false), "go")
+            checkEq("one miss is enough to wait", settles(TextCapture.noting(nil, worked: false), true), "wait")
             checkEq("an app where ⌘C worked does not wait", settles(learnedWrong, false), "go")
         }
 
