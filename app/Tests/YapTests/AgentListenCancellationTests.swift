@@ -3,6 +3,47 @@ import XCTest
 
 final class AgentListenCancellationTests: XCTestCase {
     @MainActor
+    func testStoppingListenDuringModelLoadReturnsBeforeLoadFinishes() async {
+        let controller = DictationController()
+        let prefs = Prefs.shared
+        let wasEnabled = prefs.dictationEnabled
+        defer {
+            prefs.dictationEnabled = wasEnabled
+            controller.simulatedModelLoad = nil
+        }
+        prefs.dictationEnabled = true
+        controller.headless = true
+
+        let loadStarted = expectation(description: "model loading started")
+        let listenReturned = expectation(description: "stopped listen returned")
+        var finishLoad: (() -> Void)?
+        controller.simulatedModelLoad = {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                finishLoad = { continuation.resume(returning: true) }
+                loadStarted.fulfill()
+            }
+        }
+
+        let listen = Task {
+            let result = await controller.listenForAgent(maxSeconds: 10, silenceSeconds: 1, insert: false)
+            listenReturned.fulfill()
+            return result
+        }
+        await fulfillment(of: [loadStarted], timeout: 1)
+
+        XCTAssertTrue(controller.stopAgentListen())
+        XCTAssertNil(controller.agentSession, "stop must release the active listen while model loading continues")
+        await fulfillment(of: [listenReturned], timeout: 1)
+
+        finishLoad?()
+        guard case .success(let stopped) = await listen.value else {
+            XCTFail("a stopped listen should return successfully")
+            return
+        }
+        XCTAssertEqual(stopped.reason, "stopped")
+    }
+
+    @MainActor
     func testCancelledListenReleasesSessionWhileModelLoadContinues() async {
         let controller = DictationController()
         let prefs = Prefs.shared

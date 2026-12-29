@@ -16,7 +16,13 @@ enum SpeechAhead {
 
     /// Why not now, as a word a program can match on; nil when it may.
     static func refusal(_ now: Now) -> String? {
-        if now.voice != .idle || now.waiting > 0 { return "speaking" }
+        switch now.voice {
+        case .reading, .paused, .capturing, .loadingModel:
+            return "speaking"
+        case .idle, .error:
+            break
+        }
+        if now.waiting > 0 { return "speaking" }
         if now.dictation != .idle { return "dictating" }
         if now.changingModels || !now.backendReady { return "not_ready" }
         // 1 is normal. One that cannot be read is no reason to take more.

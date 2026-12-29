@@ -157,7 +157,22 @@ final class DictationController: ObservableObject {
     /// One agent's open microphone. `stopReason` is how it ends early: the
     /// shortcut, or `POST /listen/stop`.
     final class AgentSession {
-        var stopReason: String?
+        var stopReason: String? {
+            didSet {
+                guard stopReason != nil else { return }
+                let waiter = modelLoadWaiter
+                modelLoadWaiter = nil
+                waiter?.resume(returning: nil)
+            }
+        }
+        var waitingForModel = false
+        var modelLoadWaiter: CheckedContinuation<Bool?, Never>?
+
+        func finishModelLoad(ready: Bool) {
+            let waiter = modelLoadWaiter
+            modelLoadWaiter = nil
+            waiter?.resume(returning: ready)
+        }
     }
 
     struct AgentListenResult: Equatable {
@@ -198,7 +213,9 @@ final class DictationController: ObservableObject {
     @discardableResult
     func stopAgentListen() -> Bool {
         guard let s = agentSession else { return false }
+        let wasWaitingForModel = s.waitingForModel
         s.stopReason = s.stopReason ?? "stopped"
+        if wasWaitingForModel { releaseAgentSession(s, abandon: true) }
         return true
     }
 
@@ -244,13 +261,33 @@ final class DictationController: ObservableObject {
 
         var simulatedModelReady = false
         if !dictation.modelReady {
-            simulatedModelReady = await withTaskCancellationHandler {
-                if let simulatedModelLoad { return await simulatedModelLoad() }
-                await dictation.loadModelAwaiting(dictation.engineChoice)
-                return false
+            session.waitingForModel = true
+            let loadResult = await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Bool?, Never>) in
+                    guard session.stopReason == nil else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    session.modelLoadWaiter = continuation
+                    Task { @MainActor in
+                        guard session.stopReason == nil else { return }
+                        let ready: Bool
+                        if let simulatedModelLoad { ready = await simulatedModelLoad() }
+                        else {
+                            await dictation.loadModelAwaiting(dictation.engineChoice)
+                            ready = false
+                        }
+                        session.finishModelLoad(ready: ready)
+                    }
+                }
             } onCancel: {
-                Task { @MainActor [weak self] in self?.releaseAgentSession(session, abandon: true) }
+                Task { @MainActor [weak self] in
+                    session.stopReason = session.stopReason ?? "stopped"
+                    self?.releaseAgentSession(session, abandon: true)
+                }
             }
+            session.waitingForModel = false
+            simulatedModelReady = loadResult ?? false
         }
         // The setting can change while model loading is suspended.
         if Task.isCancelled || session.stopReason != nil || !Prefs.shared.agentListenEnabled {
