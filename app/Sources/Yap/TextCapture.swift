@@ -21,8 +21,12 @@ enum TextCapture {
     /// `allowCopySkip`: the caller reads the clipboard itself when this comes
     /// back empty (the Auto read source), so a ⌘C that cannot work in this app
     /// may be skipped. See `shouldSkipCopy`.
+    ///
+    /// `isRepeat`: whether a text is the one just read. A clipboard that still holds
+    /// it probably means the new copy is on its way, so that copy gets longer.
     @MainActor
-    static func capture(mode: CaptureMode, allowCopySkip: Bool = false) async -> Capture {
+    static func capture(mode: CaptureMode, allowCopySkip: Bool = false,
+                        isRepeat: @MainActor (String) -> Bool = { _ in false }) async -> Capture {
         let started = ProcessInfo.processInfo.systemUptime
         let trusted = Permissions.axTrusted
         let app = targetAppID()
@@ -36,13 +40,14 @@ enum TextCapture {
             // to the clipboard, so wait for that copy before deciding. One that
             // lands is read without a ⌘C, which would otherwise be credited with
             // it and take the app off the list for the rest of the run.
-            let landed = settlesFirst(record, clipboardChanged: clipboardChanged) ? await settleClipboard() : false
+            let landed = settlesFirst(record, clipboardChanged: clipboardChanged)
+                ? await settleClipboard(fresh: clipboardChanged == true, isRepeat: isRepeat) : false
             if landed || shouldSkipCopy(record, clipboardChanged: clipboardChanged) {
-                Log.write("clipboard: skipped ⌘C, it has never worked in \(app ?? "this app") this run"
+                Log.write("clipboard: skipped ⌘C, it has not worked in \(app ?? "this app") this run"
                           + " and the clipboard has a new copy")
                 return nil
             }
-            return await viaClipboardAsync()
+            return await viaClipboardAsync(copyNeverWorks: neverCopies(record))
         }
         let result: Capture
         switch mode {
@@ -70,7 +75,8 @@ enum TextCapture {
 
     // MARK: - apps where ⌘C never works
 
-    /// How a synthetic ⌘C has done in one app this run.
+    /// How a synthetic ⌘C has done in one app this run. `fails` counts the misses
+    /// since it last worked.
     struct CopyRecord: Equatable {
         var fails = 0
         var worked = false
@@ -90,6 +96,7 @@ enum TextCapture {
     /// was already waiting stays fresh, since the restore puts that copy back.
     /// Take `wasFresh` before the first write.
     @MainActor static func noteOwnClipboardWrite(wasFresh: Bool) {
+        ownWrites += 1
         if !wasFresh { lastSeenChangeCount = NSPasteboard.general.changeCount }
     }
 
@@ -102,21 +109,83 @@ enum TextCapture {
     /// copy (Lino asked for about a quarter second, 2026-11-20).
     static let settleSeconds = 0.25
 
-    /// Give a copy up to `settleSeconds` to land, and stop waiting the moment one
+    /// The wait when a new text is on the clipboard already, most likely the
+    /// highlight itself. Of 69 newer copies that still came, none took over 150 ms.
+    static let freshSettleSeconds = 0.16
+
+    /// The same wait when the clipboard still holds the text just read: that is
+    /// either a wish to hear it again or a copy that is late, and reading the old
+    /// text (or refusing it) is the worse mistake.
+    static let repeatSettleSeconds = 0.6
+
+    /// How long a copy that has begun may take to put its text there. An app
+    /// clears the clipboard and then writes to it, and a read in between found it
+    /// empty (17 presses, log, Nov to Dec 2026).
+    static let textSeconds = 1.0
+
+    /// Give a copy a moment to land (how long: the constants above), and stop waiting the moment one
     /// does. True when one landed.
-    @MainActor private static func settleClipboard() async -> Bool {
+    @MainActor private static func settleClipboard(fresh: Bool, isRepeat: @MainActor (String) -> Bool) async -> Bool {
         let pb = NSPasteboard.general
         let before = pb.changeCount
         let started = ProcessInfo.processInfo.systemUptime
-        while ProcessInfo.processInfo.systemUptime < started + settleSeconds {
-            if pb.changeCount != before {
-                let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-                Log.write("clipboard: a copy landed \(ms) ms after the press")
-                return true
+        // Cleared just before the press: that copy has begun already.
+        let old = pb.string(forType: .string) ?? ""
+        let begun = fresh && old.isEmpty
+        let again = !old.isEmpty && isRepeat(old)
+        let wait = again ? repeatSettleSeconds : fresh ? freshSettleSeconds : settleSeconds
+        let landed = await copyLands(on: pb, after: begun ? before - 1 : before, within: wait)
+        if landed {
+            let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+            Log.write("clipboard: a copy landed \(ms) ms after the press")
+        }
+        return landed
+    }
+
+    @MainActor private static func hasText(_ pb: NSPasteboard) -> Bool {
+        !(pb.string(forType: .string) ?? "").isEmpty
+    }
+
+    /// Wait up to `seconds` for the clipboard to move on from `count`, and then up
+    /// to `textSeconds` for the text itself. True only once there is text to read.
+    @MainActor static func copyLands(on pb: NSPasteboard, after count: Int, within seconds: Double,
+                                     textWithin textSeconds: Double = textSeconds) async -> Bool {
+        var deadline = ProcessInfo.processInfo.systemUptime + seconds
+        var begun = false
+        while true {
+            if !begun, pb.changeCount != count {
+                begun = true
+                deadline = ProcessInfo.processInfo.systemUptime + textSeconds
             }
+            if begun, hasText(pb) { return true }
+            if ProcessInfo.processInfo.systemUptime >= deadline { return false }
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return false }
         }
-        return false
+    }
+
+    /// How long a press refused as a repeat goes on looking for the copy it was
+    /// meant for. After such a press the new text was there 1 to 6 s later (log,
+    /// Nov to Dec 2026), far too long to hold every press for.
+    static let lateCopySeconds = 3.0
+    @MainActor private static var ownWrites = 0
+
+    /// The next text copied within `seconds` that is not `isRepeat`, or nil. Ends
+    /// when `live` says so, and when Yap writes the clipboard itself (dictation's
+    /// paste): that text is not to be read aloud.
+    @MainActor static func lateCopy(on pb: NSPasteboard, within seconds: Double = lateCopySeconds,
+                                    live: @MainActor () -> Bool,
+                                    isRepeat: @MainActor (String) -> Bool) async -> String? {
+        var seen = pb.changeCount
+        let own = ownWrites
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return nil }
+            guard live(), ownWrites == own else { return nil }
+            guard pb.changeCount != seen, let text = pb.string(forType: .string), !text.isEmpty else { continue }
+            seen = pb.changeCount
+            if !isRepeat(text) { return text }
+        }
+        return nil
     }
 
     /// Per app (bundle id), this run only. A restart starts every app fresh.
@@ -126,35 +195,44 @@ enum TextCapture {
     @MainActor private static var lastSeenChangeCount: Int?
 
     /// Skip the ⌘C only when BOTH hold:
-    /// - it has failed in this app at least 3 times and never once worked this
-    ///   run (Claude Code's fullscreen view, which draws its own highlight, so
+    /// - it has failed in this app 3 times and never once worked this run, or 5
+    ///   times in a row since it did (Claude Code's fullscreen view, which draws its own highlight, so
     ///   neither macOS nor iTerm ever sees a selection to copy), and
     /// - the clipboard changed since the last press, so a fresh copy is waiting
     ///   (that view copies a highlight to the clipboard by itself).
     /// An unchanged or unknown clipboard still gets the ⌘C: there is nothing
     /// fresh to read instead, and an app learned wrongly gets its chance to
-    /// work again, which clears its record for good. A copy that lands during
+    /// work again, which clears its misses. A copy that lands during
     /// the settle (`settlesFirst`) skips it too.
     nonisolated static func shouldSkipCopy(_ record: CopyRecord?, clipboardChanged: Bool?) -> Bool {
         neverCopies(record) && clipboardChanged == true
     }
 
-    /// Wait for the app's own copy before the ⌘C decision: in an app where ⌘C
-    /// never works, with the clipboard's state known. An unknown clipboard is
-    /// the first press of the run, which has no baseline to tell a copy by.
+    /// Wait for the app's own copy before the ⌘C decision: in an app where ⌘C has
+    /// failed and never worked, with the clipboard's state known. One miss is
+    /// enough to wait (skipping the ⌘C takes three): a ⌘C sent while the app's own
+    /// copy is on its way gets the credit for it. An unknown clipboard is the
+    /// first press of the run, which has no baseline to tell a copy by.
     nonisolated static func settlesFirst(_ record: CopyRecord?, clipboardChanged: Bool?) -> Bool {
-        neverCopies(record) && clipboardChanged != nil
+        (onlyMissed(record) || neverCopies(record)) && clipboardChanged != nil
+    }
+
+    nonisolated private static func onlyMissed(_ record: CopyRecord?) -> Bool {
+        record.map { !$0.worked && $0.fails > 0 } ?? false
     }
 
     nonisolated private static func neverCopies(_ record: CopyRecord?) -> Bool {
         guard let record else { return false }
-        return !record.worked && record.fails >= 3
+        // More misses for an app where it seemed to work: a copy the app made by
+        // itself during a ⌘C looks the same, and used to cost every later read of
+        // the run three vain tries (540 of 1,683 presses, 0.86 s each, Dec 2026).
+        return record.fails >= (record.worked ? 5 : 3)
     }
 
     /// Pure update so `--selftest` can drive it.
     nonisolated static func noting(_ record: CopyRecord?, worked: Bool) -> CopyRecord {
         var r = record ?? CopyRecord()
-        if worked { r.worked = true } else { r.fails += 1 }
+        if worked { r = CopyRecord(fails: 0, worked: true) } else { r.fails += 1 }
         return r
     }
 
@@ -348,7 +426,7 @@ enum TextCapture {
     /// actor between polls (Task.sleep) instead of busy-waiting with usleep, so
     /// it never freezes the UI. NSPasteboard stays on the main thread.
     @MainActor
-    static func viaClipboardAsync() async -> String? {
+    static func viaClipboardAsync(copyNeverWorks: Bool = false) async -> String? {
         guard !isCapturing else { return nil }
         isCapturing = true
         defer { isCapturing = false }
@@ -372,7 +450,12 @@ enum TextCapture {
 
         let pb = NSPasteboard.general
         let saved = snapshot(pb)
-        defer { restore(pb, saved) }   // always put the user's clipboard back
+        // Put the user's clipboard back, except over a copy the app made itself.
+        // Where ⌘C never works (`copyNeverWorks`), a change is most likely the
+        // user's own highlight landing late, and restoring would put the old text
+        // back over it: the next paste then got the previous copy.
+        var keepCopy = false
+        defer { if !keepCopy { restore(pb, saved) } }
 
         // Post ⌘C and wait for the pasteboard to actually change — but retry a
         // few times before giving up. A single synthetic Copy is unreliable: on
@@ -381,14 +464,16 @@ enum TextCapture {
         // selection (iTerm) can also just drop the event. Aborting the whole read
         // on one miss is what made captures flaky unless the user manually copied
         // first. So re-clear modifiers and re-post instead. The clipboard is
-        // restored by the defer regardless of how many attempts we make.
+        // restored by the defer however many attempts we make.
         // Baseline the change counter ONCE, before any attempt. A copy that lands
         // late (after its own attempt's short window) still advances this same
         // baseline and is caught by a later poll — a per-attempt baseline would
         // absorb that late change and then miss it if the next ⌘C did nothing.
         let beforeCount = pb.changeCount
         var changed = false
-        retry: for attempt in 0..<3 {
+        // One try is enough where it never works: the other two only made a press
+        // that stops a read take 0.9 s.
+        retry: for attempt in 0..<(copyNeverWorks ? 1 : 3) {
             if attempt > 0 { await waitForModifiersToClear() }
             await sendCopyHeld()
             // Short per-attempt window: a copy that's going to land does so in tens
@@ -405,6 +490,12 @@ enum TextCapture {
             }
         }
 
+        // The clipboard is cleared first and written after: wait for the text, or
+        // this comes back empty and the restored, older clipboard is read instead.
+        if changed {
+            let landed = await copyLands(on: pb, after: beforeCount, within: 0)
+            keepCopy = copyNeverWorks && landed
+        }
         noteCopy(worked: changed)
         let text = changed ? pb.string(forType: .string) : nil
         if !changed {
@@ -413,7 +504,7 @@ enum TextCapture {
                 : "clipboard: ⌘C produced no change AND Accessibility NOT granted — synthetic Copy is likely blocked")
         }
 
-        // clipboard restored by the defer above
+        // clipboard restored by the defer above, unless the copy is kept
         if let t = text, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t }
         return nil
     }

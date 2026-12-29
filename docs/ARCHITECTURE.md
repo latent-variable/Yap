@@ -85,24 +85,43 @@ from Claude Code's fullscreen view failing the ⌘C: it draws its own highlight,
 so neither AX nor iTerm sees a selection, and three ⌘C attempts cost ~650 ms
 before Auto fell back to the clipboard, where Claude Code had already copied the
 highlight. `TextCapture` now keeps a per-app record for the run and, in Auto
-only, skips the ⌘C when an app has never once copied (3+ misses) and the
+only, skips the ⌘C when an app has never once copied (3+ misses, or 5 in a row since it did) and the
 clipboard changed since the last press. Requiring a fresh clipboard means a
 wrongly learned app still gets its ⌘C whenever there is nothing new to read,
-and one success takes it off the list. Each capture logs the target app,
+and a success clears its misses. Each capture logs the target app,
 whether the clipboard changed, and its duration in ms.
 
-**A press can beat the app's copy, so such an app waits 250 ms first.** In an
+**A press can beat the app's copy, so such an app waits a moment first.** In an
 app on that list, a press right after the highlight can land before the app's
 own copy does. Two things went wrong then (log, Nov 2026). On a clipboard that
 only looked fresh, the old text was read in 3 ms. On an unchanged one, the copy
 landed during the ⌘C attempt, the ⌘C was credited with it, and the app left
 the list for the run, so every later read paid the ~650 ms again. So before
-deciding, `TextCapture.settleClipboard` waits up to 250 ms and stops as soon as
+deciding, `TextCapture.settleClipboard` waits a moment and stops as soon as
 the clipboard changes; a copy that lands there is read with no ⌘C. Yap's own
 clipboard writes (dictation's paste and its restore, `TextInsert`) call
 `noteOwnClipboardWrite`, so they never look like a fresh copy. A copy that was
 already waiting stays fresh, since the restore puts that same copy back.
 `--capturetest` checks both.
+
+**A copy lands in two steps, and may land late** (log, Nov to Dec 2026: 17 presses
+found the clipboard empty, 29 were refused as a repeat). An app clears the
+clipboard, then writes the text, so both the wait and the ⌘C path go on until
+there is text (`copyLands`, up to 1 s once a copy has begun). How long a copy gets
+to begin: 160 ms when a new text is on the clipboard already, 250 ms when nothing
+is new, 600 ms when it still holds the text just read, except while playing, where
+the same text means stop. Waiting starts after one miss.
+
+Some copies are later still: after switching tabs the new text came 1 to 6 s after
+the press. So in Auto a press refused as a repeat keeps watching for 3 s
+(`lateCopy`) and reads a new text when it lands. A newer press, a read from
+elsewhere, or dictation writing the clipboard ends that.
+
+**An app gets back on the list after five misses in a row.** A copy the app made
+during a ⌘C is credited to it, and one such credit used to cost every later press
+of the run three vain tries (540 of 1,683 presses, 0.86 s each). An app on the
+list gets one ⌘C, not three, and a copy that lands during it is kept, since the
+older clipboard restored over it is what the next paste would get.
 
 A refused press (same text as last read, nothing captured, a press that stopped
 instead of switching) used to show only in the menu-bar status and the fail

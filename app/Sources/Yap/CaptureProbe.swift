@@ -131,7 +131,7 @@ enum CaptureProbe {
         let fresh = "Claude Code copied this \(UUID().uuidString.prefix(6))"
         let skipped = await press(copied: fresh)
         // Skipping saves the three ⌘C attempts (600+ ms); the settle still waits
-        // its 250 ms for a newer copy.
+        // a moment for a newer copy.
         ok("a fresh copy in an app where ⌘C never works skips the ⌘C", skipped.ms < 500, "(\(skipped.ms) ms)")
         ok("and leaves that copy on the clipboard for the read", skipped.clipboard == fresh)
         // The press beat the app's own copy of the new highlight: wait for it.
@@ -145,7 +145,17 @@ enum CaptureProbe {
         ok("a copy landing just after the press is the one read", settled.clipboard == late, "(\(settled.ms) ms)")
         // Nothing new on the clipboard: nothing fresh to read, so try ⌘C.
         let unchanged = await press(copied: nil)
-        ok("an unchanged clipboard still tries ⌘C", unchanged.ms >= 200, "(\(unchanged.ms) ms)")
+        ok("an unchanged clipboard still tries ⌘C, once", unchanged.ms >= 400 && unchanged.ms < 650, "(\(unchanged.ms) ms)")
+        // The app clears the clipboard, and writes the text a moment later.
+        let twoStep = "written after a clear \(UUID().uuidString.prefix(6))"
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            pb.clearContents()
+            try? await Task.sleep(for: .milliseconds(350))
+            pb.setString(twoStep, forType: .string)
+        }
+        let halfway = await press(copied: nil)
+        ok("a copy cleared first and written after is read whole", halfway.clipboard == twoStep, "(\(halfway.ms) ms)")
         // The press beats the app's copy with nothing fresh waiting. Its ⌘C would
         // be credited with that copy and take the app off the list for the run.
         let beaten = "copied after the press \(UUID().uuidString.prefix(6))"
@@ -166,14 +176,14 @@ enum CaptureProbe {
         TextInsert.insertAtCursor("dictated words")
         try? await Task.sleep(for: .milliseconds(900))   // the paste's restore runs at 0.65 s
         let afterDictation = await press(copied: nil)
-        ok("a dictation paste is not taken for a fresh copy", afterDictation.ms >= 500, "(\(afterDictation.ms) ms)")
+        ok("a dictation paste is not taken for a fresh copy", afterDictation.ms >= 400, "(\(afterDictation.ms) ms)")
         // A copy that was waiting before the dictation is still fresh after it.
         let waiting = "copied before dictating \(UUID().uuidString.prefix(6))"
         pb.clearContents(); pb.setString(waiting, forType: .string)
         TextInsert.insertAtCursor("more dictated words")
         try? await Task.sleep(for: .milliseconds(900))
         let keptFresh = await press(copied: nil)
-        ok("a copy waiting before a dictation still skips the ⌘C", keptFresh.ms < 500 && keptFresh.clipboard == waiting,
+        ok("a copy waiting before a dictation still skips the ⌘C", keptFresh.ms < 350 && keptFresh.clipboard == waiting,
            "(\(keptFresh.ms) ms)")
         // The user selects text in it after all: the ⌘C works and clears its record.
         key(0)   // ⌘A
@@ -183,7 +193,7 @@ enum CaptureProbe {
         key(125, cmd: true)   // deselect
         try? await Task.sleep(for: .milliseconds(250))
         let after = await press(copied: "copy after a success")
-        ok("after one success the app is never skipped again", after.ms >= 200, "(\(after.ms) ms)")
+        ok("after a success one press is not enough to skip it again", after.ms >= 200, "(\(after.ms) ms)")
 
         // A refused press shows a notice next to the pointer, and focus stays
         // in the user's app, or the next press would copy from Yap.
