@@ -65,7 +65,7 @@ bash scripts/audit-deps.sh && bash scripts/audit-code.sh
 (cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pip install --require-hashes -r requirements-test.txt)
 # backend robustness suite — fast set (every code path, one cheap case each)
 (cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q)
-# ...and the full net, incl. scale synthesis + Pocket/torch + CoreML (~17 min, pegs the CPU)
+# ...and the full net, incl. scale synthesis + Pocket/torch + CoreML (minutes, pegs the CPU)
 (cd backend && "$HOME/Library/Application Support/Yap/venv/bin/python" -m pytest tests/ -q --runslow)
 
 # package a release DMG
@@ -73,7 +73,7 @@ bash scripts/make_dmg.sh        # -> dist/Yap-<version>.dmg
 ```
 
 The pytest suite (`backend/tests/test_tts.py`) is the robustness net: short /
-long (10x README ~44k chars) / huge-single-paragraph / unicode+emoji / code /
+long (the README twice) / huge-single-paragraph / unicode+emoji / code /
 URLs / punctuation-only / multi-voice / WAV export / provider load. Synthesis
 tests skip automatically if model files are absent.
 
@@ -85,6 +85,12 @@ runs those, so treat a green default run as silence about them, not a pass. Run
 it before cutting a release, and whenever you touch synthesis, chunking, the
 Pocket engine or the provider path. Which cases, and why each:
 `backend/conftest.py`.
+
+**The slow set shares this Mac with Lino's other work** (Lino, 2026-12-29: a release's
+runs held it for most of an hour). Check `uptime` first and wait if the load is well
+past the core count: a busy Mac also fails the timing checks. Run it once, alone, with
+`nice -n 19`, never beside another suite, and keep the log so a failure never needs a
+second run to name it.
 
 What "validated" means here, in order of confidence:
 

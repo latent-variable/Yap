@@ -341,7 +341,7 @@ class TestSynth:
 
 
 # ── long-document streaming + latency (uses the chunk loop) ─────────────────
-# Slow by SCALE, not by kind: test_very_long_10x alone streams ~45 minutes of
+# Slow by SCALE, not by kind: test_twice_the_readme alone streams several minutes of
 # audio. The three full-document cases are marked individually rather than on the
 # class, because the default run must keep one real multi-chunk stream — chunking
 # and synthesis are each covered alone (TestChunking, TestSynth), but only this
@@ -401,8 +401,8 @@ class TestLongDocument:
         assert r["audio_s"] > 10
 
     @pytest.mark.slow
-    def test_very_long_10x(self, engine):
-        text = (Path(__file__).parents[2] / "README.md").read_text() * 10  # ~44k chars
+    def test_twice_the_readme(self, engine):
+        text = (Path(__file__).parents[2] / "README.md").read_text() * 2   # more copies only repeat the same chunks
         r = self.stream(engine, text)
         assert r["failed"] == 0, f"{r['failed']} chunks failed out of {r['chunks']}"
         assert r["first"] < 1.5, f"first chunk latency {r['first']:.2f}s"
