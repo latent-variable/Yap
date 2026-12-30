@@ -112,9 +112,10 @@ Pocket voice while cloning is not ready).
 | `clean` | default `true`: the normal cleanup (links, markdown, your custom rules). `false`: speak the text as written |
 | `wait` | default `false`. `true`: respond only when this speech has finished or been stopped |
 | `words` | default `false`. `true`: the answer says which word is being heard, as it is heard (below) |
+| `quick_start` | default `false`. `true`: a first sentence over 100 characters is cut after a `,` `;` or `:` 40 to 90 characters in, so sound comes sooner. Never between two numbers, after an abbreviation or in a quotation; with no such place it is read whole |
 
 `voice`, `engine`, `speed`, `pitch` and `effect` apply to this request only. They
-never change the user's settings. A Yap older than `pitch`, `effect` or `words` answers
+never change the user's settings. A Yap older than `pitch`, `effect`, `words` or `quick_start` answers
 `400` with code `unknown_field` and reads nothing: send the request again without them.
 
 ```

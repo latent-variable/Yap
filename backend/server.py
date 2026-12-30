@@ -33,7 +33,7 @@ import tempfile
 import threading
 import wave
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -251,6 +251,61 @@ def segment_text(text: str, max_chars: int = 320) -> list[tuple[str, float]]:
                         continue
                     segs.append((piece, gap))
     return segs
+
+
+# --- quick start ----------------------------------------------------------------
+# A sentence is made whole before any of it is heard, so a long first one is a long
+# wait. A caller that asks for a quick start has it cut in two at a clause.
+QUICK_OVER = 100        # characters: a shorter first sentence is left alone
+QUICK_FIRST = (40, 90)  # where the first piece may end
+_CLAUSE_END = re.compile(r"[,;:](?=\s)")   # the space keeps "1,000" and "10:30" whole
+_SINGLE_OPEN = re.compile(r"(?<!\w)['‘](?=\w)")
+_SINGLE_CLOSE = re.compile(r"(?<=[\w.,;:!?])['’](?!\w)")
+
+
+def _in_quotation(text: str, at: int) -> bool:
+    """Whether a cut at `at` falls inside quotation marks. A text may begin in the
+    middle of one, so a closing mark further on counts too. When in doubt, yes."""
+    head, tail = text[:at], text[at:]
+    if head.count('"') % 2 or text.count('"') % 2:
+        return True
+    opening, closing = tail.find("“"), tail.find("”")
+    if head.count("“") > head.count("”") or (closing >= 0 and not 0 <= opening < closing):
+        return True
+    if len(_SINGLE_OPEN.findall(head)) > len(_SINGLE_CLOSE.findall(head)):
+        return True
+    close, reopen = _SINGLE_CLOSE.search(tail), _SINGLE_OPEN.search(tail)
+    return bool(close) and not (reopen and reopen.start() < close.start())
+
+
+def quick_cut(sentence: str) -> Optional[int]:
+    """Where to cut a long sentence so its first piece is soon made: after the last
+    `,` `;` or `:` that ends a piece of 40 to 90 characters, never between two
+    numbers, after an abbreviation or in a quotation. None when there is no such
+    place: a cut anywhere else sounds worse than the wait."""
+    if len(sentence) <= QUICK_OVER:
+        return None
+    for mark_ in reversed(list(_CLAUSE_END.finditer(sentence))):
+        end = mark_.end()
+        if not QUICK_FIRST[0] <= end <= QUICK_FIRST[1]:
+            continue
+        word, after = sentence[:end - 1].split()[-1], sentence[end:].lstrip()
+        if word.endswith(".") or (word[-1].isdigit() and after[:1].isdigit()):
+            continue
+        if not _in_quotation(sentence, end):
+            return end
+    return None
+
+
+def quick_segments(segments: list[tuple[str, float]],
+                   made: Callable[[str], bool]) -> list[tuple[str, float]]:
+    """`segments` with the first one in two, when it is long and can be cut. One
+    whose speech is already made (`made`) is left whole: it starts at once."""
+    text, gap = segments[0]
+    end = quick_cut(text)
+    if end is None or made(text):
+        return segments
+    return [(text[:end], GAP_SENTENCE * 0.5), (text[end:].lstrip(), gap), *segments[1:]]
 
 
 # --- engine ---------------------------------------------------------------------
@@ -473,6 +528,7 @@ class SynthReq(BaseModel):
     engine: str = "kokoro"      # "kokoro" | "pocket"
     marks: bool = False         # tell which text each stretch of the PCM stream is (see `synthesize`)
     pitch: float = Field(0.0, ge=-24.0, le=24.0)        # semitones the player will shift by; only sets the level
+    quick_start: bool = False   # a long first sentence may be cut at a clause, so sound comes sooner
 
 
 # Reference voice clips for the Pocket cloning engine live here.
@@ -1059,6 +1115,8 @@ def synthesize(req: SynthReq, format: str = Query("pcm")):
     if not segments:
         raise HTTPException(400, "no speakable text")
     prepared.halt()   # somebody waits for this one
+    if req.quick_start and format != "wav":
+        segments = quick_segments(segments, lambda text: prepared.get(_prepared_key(req, text)) is not None)
     times: list = []
     synth = _segment_synth(req, times) if req.marks else _segment_synth(req)
 

@@ -175,3 +175,60 @@ def test_an_export_is_made_afresh(made):
     made.clear()
     assert server.synthesize(server.SynthReq(text=TEXT, voice="af_heart"), format="wav").body[:4] == b"RIFF"
     assert len(made) == 3
+
+
+# ── a quick start ───────────────────────────────────────────────────────────
+
+LONG = ("When the last of the boats had come back to the harbour, "
+        "the lamps along the pier were lit one after another for the night.")
+
+
+def read(made, text, **more):
+    made.clear()
+    body(server.synthesize(server.SynthReq(text=text, voice="af_heart", **more), format="pcm"))
+    return list(made)
+
+
+def test_a_long_first_sentence_is_cut_only_when_asked(made):
+    assert read(made, LONG) == [LONG]
+    assert read(made, LONG + " Then all was quiet.", quick_start=True) == [
+        "When the last of the boats had come back to the harbour,",
+        "the lamps along the pier were lit one after another for the night.",
+        "Then all was quiet."]
+
+
+def test_a_sentence_already_made_is_left_whole(made):
+    body(server.prepare(server.SynthReq(text=LONG, voice="af_heart")))
+    assert read(made, LONG, quick_start=True) == []
+
+
+PADDING = " and then the long quiet evening went on for a while longer than anyone had expected"
+
+
+@pytest.mark.parametrize("sentence", [
+    "Short, so it stays whole.",
+    "This sentence has no mark at all where it could be cut and so it goes on" + PADDING,
+    "Too early, this mark is far too close to the beginning to be of use" + PADDING,
+    "The full count of everything on the shelves that morning came to 1,000" + PADDING,
+    "They met on a day that everyone there remembers well, May 3, 2024" + PADDING,
+    "Bring the usual things for a day out, such as maps, water, etc.," + PADDING,
+    'She stood up and said to the room, "If you are ready, we can begin' + PADDING + '."',
+    "She stood up and said to the room, “If you are ready, we can begin" + PADDING + ".”",
+    "She stood up and said to the room, 'If you are ready, we can begin" + PADDING + ".'",
+    "if you are all quite ready now, we can begin\u201d she said" + PADDING,
+])
+def test_where_it_is_never_cut(sentence):
+    end = server.quick_cut(sentence)
+    assert end is None or sentence[:end] in (
+        "She stood up and said to the room,",
+        "They met on a day that everyone there remembers well,",
+        "Bring the usual things for a day out, such as maps, water,")
+
+
+@pytest.mark.parametrize("first", [
+    "The shop is open every day of the week, except on Mondays;",
+    "There is one thing left to do before we can all go home:",
+    "It's the keeper's job to see that the gate is shut at dusk,",
+])
+def test_where_it_is_cut(first):
+    assert server.quick_cut(first + PADDING) == len(first)

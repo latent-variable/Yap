@@ -146,6 +146,8 @@ struct SpeakRequest: Equatable {
     var wait = false
     /// Answer with a line for every word as it is heard.
     var words = false
+    /// Cut a long first sentence at a clause, so sound comes sooner.
+    var quickStart = false
 }
 
 struct ListenRequest: Equatable {
@@ -364,7 +366,7 @@ enum AgentAPI {
         parseSpeak(body, allowed: ["text", "voice", "engine", "pitch", "clean"])
     }
 
-    static func parseSpeak(_ body: Data, allowed: Set<String> = ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait", "words"])
+    static func parseSpeak(_ body: Data, allowed: Set<String> = ["text", "voice", "engine", "speed", "pitch", "effect", "interrupt", "clean", "wait", "words", "quick_start"])
         -> Result<SpeakRequest, APIError> {
         let obj: [String: Any]
         switch jsonObject(body, allowed: allowed) {
@@ -400,6 +402,7 @@ enum AgentAPI {
             r.clean = try bool(obj, "clean").get() ?? true
             r.wait = try bool(obj, "wait").get() ?? false
             r.words = try bool(obj, "words").get() ?? false
+            r.quickStart = try bool(obj, "quick_start").get() ?? false
         } catch {
             return .failure(error)
         }
