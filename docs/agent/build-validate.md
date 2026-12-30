@@ -86,6 +86,12 @@ it before cutting a release, and whenever you touch synthesis, chunking, the
 Pocket engine or the provider path. Which cases, and why each:
 `backend/conftest.py`.
 
+**The slow set shares this Mac with Lino's other work** (Lino, 2026-12-29: a release's
+runs held it for most of an hour). Check `uptime` first and wait if the load is well
+past the core count: a busy Mac also fails the timing checks. Run it once, alone, with
+`nice -n 19`, never beside another suite, and keep the log so a failure never needs a
+second run to name it.
+
 What "validated" means here, in order of confidence:
 
 1. `swift build` (and `-c release`) compiles clean — no warnings.
