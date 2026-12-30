@@ -22,10 +22,6 @@ class Sentence(NamedTuple):
     times: Optional[list]    # of its words, when the engine can tell
 
 
-class PreparationCapacityExceeded(Exception):
-    """The requested preparation is larger than the in-memory cache."""
-
-
 class Prepared:
     LIMIT = 8 * 1024 * 1024  # bytes: just under three minutes of speech
     KEEP = 15 * 60.0         # seconds
@@ -88,7 +84,7 @@ class Prepared:
                         self._cond.notify_all()
             used += made.pcm.nbytes
             if used > self._limit:
-                raise PreparationCapacityExceeded
+                return
             with self._cond:
                 if key in self._items:
                     self._items.move_to_end(key)   # this text's own are the last to go

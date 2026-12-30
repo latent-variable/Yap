@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import server
-from prepared import PreparationCapacityExceeded, Prepared, Sentence
+from prepared import Prepared, Sentence
 
 
 def sentence(n=100, fill=1):
@@ -48,8 +48,7 @@ def test_the_oldest_goes_when_it_is_full():
 
 def test_a_long_text_keeps_its_beginning_and_stops():
     p, made = Prepared(limit=600), []
-    with pytest.raises(PreparationCapacityExceeded):
-        list(p.make(list("abcdefgh"), lambda i: made.append(i) or sentence()))
+    list(p.make(list("abcdefgh"), lambda i: made.append(i) or sentence()))
     assert all(p.get(k) for k in "abc") and p.get("d") is None
     assert made == [0, 1, 2, 3]
 
@@ -154,13 +153,6 @@ def test_a_failure_is_told_and_what_was_made_before_it_stays(made, monkeypatch):
     monkeypatch.setattr(server, "_segment_synth", bound)
     assert body(server.prepare(server.SynthReq(text=TEXT, voice="af_heart"))) == b"0.01\nfailed\n"
     assert server.prepared.bytes == 480
-
-
-def test_capacity_truncation_is_reported_by_prepare(made, monkeypatch):
-    monkeypatch.setattr(server, "prepared", Prepared(limit=7000))
-
-    assert body(server.prepare(server.SynthReq(text=TEXT, voice="af_heart"))) == b"0.14\nfailed\n"
-    assert server.prepared.get(server._prepared_key(server.SynthReq(text=TEXT, voice="af_heart"), "The first one."))
 
 
 def test_a_read_that_begins_later_uses_the_rest(made):

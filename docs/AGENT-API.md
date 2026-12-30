@@ -169,7 +169,8 @@ or `gone` (you hung up, which stops it). What was made until then is kept.
 
 Any read goes first and ends it, after the sentence it is at; a newer `/prepare`
 replaces an older one. Yap keeps about three minutes of speech, for 15 minutes, in
-memory only: nothing is written to disk or to History, and the log gets how many
+memory only. Of a longer text it makes the first three minutes and says `finished`;
+`seconds` is how much it made, and the rest is made as it plays. Nothing is written to disk or to History, and the log gets how many
 sentences and how long they took. The sound is found again by sentence, so a `/speak`
 that begins in the middle uses the rest.
 
