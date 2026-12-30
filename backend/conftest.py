@@ -1,7 +1,7 @@
 """Pytest wiring for the backend suite.
 
-The full suite costs ~17 minutes of pegged CPU, and nearly all of it comes from a
-handful of cases: one that synthesizes a 44k-char document, a few that pull in a
+The full suite costs minutes of pegged CPU, and nearly all of it comes from a
+handful of cases: one that synthesizes the README twice over, a few that pull in a
 second heavy runtime (torch, for Pocket), and the voice-breadth sweeps. A default
 run that expensive is a run nobody makes, which is worse than a smaller one they
 do.
