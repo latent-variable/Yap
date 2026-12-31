@@ -197,7 +197,7 @@ as the implicit fallback so a CoreML session failure never hard-fails. If you
 Default capture mode is **clipboard**, not Accessibility. Full detail and the
 three `readSource` modes: `docs/agent/capture.md`. Rules:
 
-- **Accept clipboard text only if `changeCount` actually advanced**, then restore the original clipboard; never return the pre-existing clipboard on a failed copy (`--selftest` covers it).
+- **Accept clipboard text only if `changeCount` actually advanced**, then restore the original clipboard, except over a copy that lands in an app where ⌘C seems never to work (deliberate, don't "fix" it: `docs/ARCHITECTURE.md`, *Read pipeline*); never return the pre-existing clipboard on a failed copy (`--selftest` covers it).
 - `Prefs.ReadSource` modes `selection` (strict), `clipboard` (no Accessibility) and `auto` (selection, then clipboard fallback) govern the **hotkey**; the menu's play button reads the selection else the clipboard in every mode and never refuses a repeat (`triggerRead(forced:)`).
 - **In Auto, a ⌘C that never works in an app is skipped only for a fresh copy, and a refused read press shows a `Notice` that must never take focus.** Rules and why: `docs/ARCHITECTURE.md`, *Read pipeline*. Test: `--capturetest`.
 

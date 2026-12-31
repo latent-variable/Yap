@@ -82,7 +82,7 @@ macOS protects three capabilities behind it:
 2. **Simulating ⌘C for the clipboard fallback.** When an app doesn't expose its
    selection over the Accessibility API, Yap falls back to copying: it posts
    a synthetic ⌘C (`CGEvent`), reads the result, and **restores your previous
-   clipboard**. Posting a synthetic keystroke also requires the same trust.
+   clipboard**, with [one exception](#read-source-modes-and-your-clipboard). Posting a synthetic keystroke also requires the same trust.
 
 3. **Simulating ⌘V to paste a transcript at your cursor.** Dictation puts the
    finished text on the pasteboard, posts a synthetic ⌘V, then **restores your
@@ -136,7 +136,8 @@ switched off, which removes the socket.
   only once you have turned that on.
 - No screen reading or screenshots.
 - No background scraping. Nothing is captured unless you trigger it.
-- No clipboard hijacking. The fallback restores whatever was on your clipboard.
+- No clipboard hijacking. The fallback restores whatever was on your clipboard, with
+  [one exception](#read-source-modes-and-your-clipboard).
 - Nothing about you leaves the machine. There is no remote server, no API key, no
   upload path in the code (the agent API is a local socket, not a network service). Outbound requests are the downloads and the update check
   listed in [What goes over the network](#what-goes-over-the-network).
@@ -172,9 +173,15 @@ when no text is returned. Some apps (iTerm and other terminals) don't expose
 their selection to the Accessibility API and block synthetic ⌘C, so Yap reads
 the clipboard instead. If you turn Auto on, two things are worth knowing:
 
-- **Yap restores the pasteboard after synthetic ⌘C.** The Auto fallback only
-  reads the clipboard.
-- **The one clipboard change you'll see in a terminal is its own doing.** iTerm's
+- **Yap restores the pasteboard after synthetic ⌘C, except in an app where ⌘C seems
+  not to work.** That is an app where it copied nothing three times without ever
+  working since Yap started, or five times in a row after it did. Text that lands on
+  the clipboard during the ⌘C is then most likely your own highlight, copied late by
+  the app, so Yap leaves it there. Yap cannot tell the two apart: if you press the
+  shortcut that often with nothing selected in an app where ⌘C does work, the next
+  selection you read replaces what you had copied. That happens once, and then the
+  count starts again. The menu's play button follows the same rule in every mode.
+- **The other clipboard change you'll see in a terminal is its own doing.** iTerm's
   copy-on-select feature replaces your clipboard the moment you highlight text.
   That's the terminal, not Yap. So after reading in iTerm, your previous
   clipboard contents are gone, replaced by what you selected.
@@ -184,7 +191,7 @@ It's a small quirk you get used to.
 **The menu's play button reads your clipboard in every mode.** Pressing it with
 nothing selected reads whatever you last copied, again on every press. That is
 the point of the button. With Accessibility granted it tries your selection
-first, even in Clipboard mode (the same ⌘C round-trip, clipboard restored). The
+first, even in Clipboard mode (the same ⌘C round-trip and the same restore). The
 shortcut keeps the mode you chose.
 
 ## The no-permission option

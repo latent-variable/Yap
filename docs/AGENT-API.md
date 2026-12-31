@@ -165,7 +165,7 @@ prepared text starts at once and does not pause.
 The answer comes when it is over: `{"outcome":"finished","sentences":5,"seconds":18.2}`.
 It is `"stopped"`, with a `reason`, when Yap had something else to do, at the start or
 in the middle: `speaking`, `dictating`, `memory` (the Mac is short of it), `not_ready`,
-or `gone` (you hung up, which stops it). What was made until then is kept.
+`replaced` (by a newer `/prepare`), or `gone` (you hung up, which stops it). What was made until then is kept.
 
 Any read goes first and ends it, after the sentence it is at; a newer `/prepare`
 replaces an older one. Yap keeps about three minutes of speech, for 15 minutes, in

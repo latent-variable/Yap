@@ -39,9 +39,12 @@ enum SpeechAhead {
 
     /// Runs `make` until it is done, `refusal` gives a reason, or the caller goes away.
     /// `make` tells what it has made so far. Returns why it was stopped, or nil.
+    /// `replaced`: whether work cancelled from outside made room for newer work; if not,
+    /// it was a read.
     @MainActor
     static func run(refusal: @MainActor () -> String?, make: @escaping @Sendable () async throws -> Void,
-                    started: (Task<Void, Error>) -> Void = { _ in }) async throws -> String? {
+                    started: (Task<Void, Error>) -> Void = { _ in },
+                    replaced: @MainActor (Task<Void, Error>) -> Bool = { _ in false }) async throws -> String? {
         let work = Task { try await make() }
         started(work)
         let over = Flag()
@@ -52,11 +55,12 @@ enum SpeechAhead {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         do { try await work.value } catch {
-            if work.isCancelled { return "speaking" }
+            if work.isCancelled { return replaced(work) ? "replaced" : "speaking" }
             throw error
         }
         // A read that was asked for ends the stream the way its own end does.
-        return work.isCancelled ? "speaking" : nil
+        guard work.isCancelled else { return nil }
+        return replaced(work) ? "replaced" : "speaking"
     }
 
     /// Counts what is ready, from the stream's own thread.

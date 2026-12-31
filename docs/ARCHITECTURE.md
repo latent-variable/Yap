@@ -123,6 +123,12 @@ of the run three vain tries (540 of 1,683 presses, 0.86 s each). An app on the
 list gets one ⌘C, not three, and a copy that lands during it is kept, since the
 older clipboard restored over it is what the next paste would get.
 
+The price is known and accepted: whether the copy is the app's own or came from
+Yap's ⌘C cannot be told, both land within the same moment. So in an app where ⌘C
+works, enough presses with nothing selected put it on the list, and the next read
+keeps the selection on the clipboard in place of what was there. It costs one read,
+since that copy clears the misses. `PRIVACY.md` tells the user.
+
 A refused press (same text as last read, nothing captured, a press that stopped
 instead of switching) used to show only in the menu-bar status and the fail
 chime; with sounds muted it looked like nothing happened, and the log showed

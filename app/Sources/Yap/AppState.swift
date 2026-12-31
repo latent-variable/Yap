@@ -196,7 +196,7 @@ final class AppState: ObservableObject {
         do {
             let stopped = try await SpeechAhead.run(refusal: refusal, make: {
                 try await client.prepare(text: cleaned, voice: params.voice, engine: params.engine, pitch: pitch, onSentence: sentences.add)
-            }, started: { ahead = $0 })
+            }, started: { ahead = $0 }, replaced: { ahead != $0 })
             let made = sentences.made
             // How much and how long, never what.
             Log.write(String(format: "speech made ahead: %d sentences, %.1f s, in %.1f s%@", made.sentences, made.seconds,
