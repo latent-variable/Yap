@@ -685,7 +685,8 @@ struct DictationHUD: View {
             HStack(spacing: 8) {
                 statusDot
                 Text(statusLabel)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(dictation.state == .listening ? .primary : .secondary)
                 Spacer()
                 if controller.targetIcon != nil || !controller.targetName.isEmpty {
                     Text("→").font(.caption2).foregroundStyle(.secondary)

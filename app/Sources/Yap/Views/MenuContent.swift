@@ -318,7 +318,7 @@ struct ShortcutChip: View {
     let combo: HotKeyCombo
     var body: some View {
         Text(KeyName.describe(combo))
-            .font(.caption.monospaced().weight(.semibold))
+            .font(.system(size: 12, weight: .semibold)).tracking(1)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityLabel("Shortcut \(KeyName.describe(combo))")

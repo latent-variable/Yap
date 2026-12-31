@@ -447,7 +447,7 @@ private struct HotKeyRecorder: View {
             recording ? startMonitor() : stopMonitor()
         } label: {
             Text(recording ? "Press keys…" : (conflicted ? "Already in use" : KeyName.describe(combo)))
-                .font(.body.monospaced())
+                .font(.system(size: 13, weight: .medium)).tracking(1.5)
                 .frame(minWidth: 110)
                 .foregroundStyle(conflicted ? Color.orange : Color.primary)
                 .padding(.horizontal, 10).padding(.vertical, 4)
