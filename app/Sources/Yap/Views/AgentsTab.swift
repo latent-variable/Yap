@@ -16,11 +16,8 @@ struct AgentsTab: View {
                     Text("Agent replies are full of code, tables and links that sound awful read aloud. Paste this into your agent's instructions and every reply ends with a few plain sentences written to be heard, so you can listen to your agent instead of reading it.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Picker("Style", selection: $variant) {
-                        ForEach(AgentPrompt.Variant.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    PillSwitch(selection: $variant,
+                               options: AgentPrompt.Variant.allCases.map { ($0, $0.label, nil) })
                     Text(variant.blurb).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
@@ -33,7 +30,7 @@ struct AgentsTab: View {
                     } label: {
                         Label("Hear an example", systemImage: "play.fill")
                     }
-                    .buttonStyle(CapsuleButtonStyle(gradient: Brand.voiceGradient))
+                    .buttonStyle(CapsuleButtonStyle())
                     Spacer()
                     Text("Works in Claude Code, Codex, Cursor, or any agent that reads an instructions file.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -74,9 +71,9 @@ struct AgentsTab: View {
     private func step(_ n: Int, _ text: String, combo: HotKeyCombo? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)")
-                .font(Brand.title(12, .bold)).foregroundStyle(.white)
+                .font(.system(size: 12, weight: .bold))
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Brand.gradient))
+                .background(Circle().fill(.primary.opacity(0.12)))
             Text(text).fixedSize(horizontal: false, vertical: true)
             if let combo { ShortcutChip(combo: combo) }
             Spacer(minLength: 0)

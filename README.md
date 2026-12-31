@@ -1,12 +1,14 @@
 <div align="center">
 
-<img src="docs/yap-icon.png" width="128" alt="Yap app icon: a speech bubble with a face whose mouth is a waveform">
+<img src="docs/yap-icon.png" width="128" alt="Yap app icon: a waveform whose bars spell a Y, black on highlighter yellow">
 
 # Yap
 
 **Talk to your Mac. It talks back.**
 
 Press a shortcut and talk: your words type themselves wherever the cursor is. Highlight anything and hear it read aloud in a natural voice. Give your AI agents the same voice and ears. All of it runs on your Mac, free and open source.
+
+<img src="docs/yap-how.svg" width="640" alt="Ears: talk and Yap types it. Voice: highlight text and Yap reads it aloud.">
 
 [Install](#install) · [How you use it](#how-you-use-it) · [Agents](#give-your-agents-a-voice) · [Privacy](#privacy)
 

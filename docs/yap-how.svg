@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 180" role="img" aria-label="Ears: your speech becomes text. Voice: highlighted text becomes speech.">
+<!-- Bar geometry is MarkBars in app/Sources/Yap/Views/YapMark.swift. -->
+<style>
+svg{--i:#f4f3ee;--g:#a3a6ae;font:600 17px -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+text{fill:var(--g);text-anchor:middle}
+.b,.l{fill:var(--i)}.a{stroke:var(--g);stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.m{fill:#ffd92e}.k{fill:#141518}
+.b{transform-box:fill-box;transform-origin:center;animation:w 1.1s ease-in-out infinite}
+.l,.m,.k{transform-box:fill-box;transform-origin:left;animation:t 5s ease-in-out infinite}
+.d{animation-delay:.35s}.e{animation-delay:.7s}
+@keyframes w{0%,100%{transform:none}28%{transform:scaleY(.4)}52%{transform:scaleY(.85)}76%{transform:scaleY(.5)}}
+@keyframes t{0%{transform:scaleX(0)}18%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<rect width="780" height="180" rx="20" fill="#141518"/>
+<rect class="b" x="40.0" y="79.9" width="8.5" height="20.2" rx="4.3" style="animation-delay:-1.10s"/><rect class="b" x="51.9" y="71.0" width="8.5" height="38.1" rx="4.3" style="animation-delay:-0.97s"/><rect class="b" x="63.7" y="62.0" width="8.5" height="56.0" rx="4.3" style="animation-delay:-0.84s"/><rect class="b" x="75.6" y="71.0" width="8.5" height="38.1" rx="4.3" style="animation-delay:-0.97s"/><rect class="b" x="87.5" y="79.9" width="8.5" height="20.2" rx="4.3" style="animation-delay:-1.10s"/><path class="a" d="M122 90h26m-8-8 8 8-8 8"/>
+<rect class="l" x="176" y="68" width="124" height="8" rx="4"/><rect class="l d" x="176" y="86" width="104" height="8" rx="4"/><rect class="l e" x="176" y="104" width="66" height="8" rx="4"/>
+<rect x="346" y="46" width="88" height="88" rx="21" fill="#ffd92e"/><rect x="366.0" y="66.0" width="7.3" height="20.2" rx="3.6" fill="#141518"/><rect x="376.2" y="74.2" width="7.3" height="23.5" rx="3.6" fill="#141518"/><rect x="386.4" y="84.2" width="7.3" height="29.8" rx="3.6" fill="#141518"/><rect x="396.5" y="74.2" width="7.3" height="23.5" rx="3.6" fill="#141518"/><rect x="406.7" y="66.0" width="7.3" height="20.2" rx="3.6" fill="#141518"/>
+<rect x="482" y="67" width="124" height="8" rx="4" fill="var(--i)"/><rect x="482" y="89" width="100" height="8" rx="4" fill="var(--i)"/>
+<rect class="m" x="476" y="61" width="136" height="20" rx="4"/><rect class="m d" x="476" y="83" width="112" height="20" rx="4"/>
+<rect class="k" x="482" y="67" width="124" height="8" rx="4"/><rect class="k d" x="482" y="89" width="100" height="8" rx="4"/><rect x="482" y="111" width="62" height="8" rx="4" fill="var(--i)"/>
+<path class="a" d="M634 90h26m-8-8 8 8-8 8"/><rect class="b" x="684.0" y="79.9" width="8.5" height="20.2" rx="4.3" style="animation-delay:-0.84s"/><rect class="b" x="695.9" y="71.0" width="8.5" height="38.1" rx="4.3" style="animation-delay:-0.97s"/><rect class="b" x="707.7" y="62.0" width="8.5" height="56.0" rx="4.3" style="animation-delay:-1.10s"/><rect class="b" x="719.6" y="71.0" width="8.5" height="38.1" rx="4.3" style="animation-delay:-0.97s"/><rect class="b" x="731.5" y="79.9" width="8.5" height="20.2" rx="4.3" style="animation-delay:-0.84s"/>
+<text x="170" y="162">Ears: talk, it types</text><text x="608" y="162">Voice: highlight, it reads</text>
+</svg>

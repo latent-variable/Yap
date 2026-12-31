@@ -39,13 +39,13 @@ struct StableToggleStyle: ToggleStyle {
 
     private func switchTrack(isOn: Bool) -> some View {
         Capsule()
-            // The brand violet, fixed: not subject to the inactive-window
+            // The brand accent, fixed: not subject to the inactive-window
             // desaturation AppKit applies to native controls.
-            .fill(isOn ? Brand.violet : Color(nsColor: .tertiaryLabelColor))
+            .fill(isOn ? Brand.accent : Color(nsColor: .tertiaryLabelColor))
             .frame(width: 38, height: 22)
             .overlay(
                 Circle()
-                    .fill(.white)
+                    .fill(isOn ? Brand.onAccent : .white)
                     .shadow(color: .black.opacity(0.25), radius: 0.5, y: 0.5)
                     .padding(2)
                     .offset(x: isOn ? 8 : -8)

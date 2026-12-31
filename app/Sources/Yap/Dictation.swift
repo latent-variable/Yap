@@ -170,6 +170,13 @@ final class Dictation: ObservableObject {
 
     var isListening: Bool { state == .listening }
 
+    /// How loud the last tenth of a second was, 0...1, for the bars in the HUD.
+    /// Read on demand and never published: it changes many times a second.
+    var loudness: CGFloat {
+        guard state == .listening, let db = recorder.lastLevels(10).map(\.db).max() else { return 0 }
+        return CGFloat(min(1, max(0, (db + 55) / 40)))   // -55 dB is a quiet room, -15 a raised voice
+    }
+
     /// Has the speaker finished? True once speech was heard and the last `seconds`
     /// of the recording are quiet. For callers with no hotkey to press (the agent
     /// API's `/listen`). It only decides WHEN to stop; the stop itself is
@@ -747,6 +754,9 @@ final class Dictation: ObservableObject {
         return makeFeed(format: format)
     }
 
+    /// Probe-only (`--uishot`): show a state without a microphone or a model.
+    func pose(_ s: State, partial text: String = "", last: String = "") { state = s; partial = text; lastFinal = last }
+
     /// Probe-only: wait for the batch model's background load.
     func awaitFinalModel() async { await finalTask?.value }
 
@@ -826,6 +836,8 @@ final class BufferQueue: @unchecked Sendable {
     /// The last minute of `levels`: enough to judge the room, and a cost that does
     /// not grow with the recording (it is read ten times a second).
     var recentLevels: [SpeechGate.Level] { lock.lock(); defer { lock.unlock() }; return Array(levelLog.suffix(6000)) }
+
+    func lastLevels(_ n: Int) -> [SpeechGate.Level] { lock.lock(); defer { lock.unlock() }; return Array(levelLog.suffix(n)) }
 
     /// 10 ms loudness of everything pushed with `pushCapped`, in order.
     var levels: [SpeechGate.Level] { lock.lock(); defer { lock.unlock() }; return levelLog }
