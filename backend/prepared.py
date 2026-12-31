@@ -114,7 +114,8 @@ class Prepared:
         """The memory is given back even when nobody asks again."""
         if self._timer is not None or not self._items:
             return
-        self._timer = threading.Timer(self._keep / 3, self._sweep)
+        oldest = min(at for _, at in self._items.values())   # a read moves a sentence, its age stays
+        self._timer = threading.Timer(max(0.0, oldest + self._keep - self._clock()), self._sweep)
         self._timer.daemon = True
         self._timer.start()
 

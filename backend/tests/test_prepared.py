@@ -38,6 +38,24 @@ def test_it_goes_after_a_while_also_when_nobody_asks():
     assert p.bytes == 0 and p._timer is None
 
 
+def test_each_goes_when_its_own_time_is_up():
+    now = [0.0]
+    p = Prepared(keep=10, clock=lambda: now[0])
+    list(p.make(["a"], lambda i: sentence()))
+    now[0] = 1
+    list(p.make(["b"], lambda i: sentence()))
+    p.get("a")   # found last, and still the older one
+    p._timer.cancel()
+    assert p._timer.interval == 10
+    now[0] = 10
+    p._sweep()
+    p._timer.cancel()
+    assert list(p._items) == ["b"] and p._timer.interval == 1
+    now[0] = 11
+    p._sweep()
+    assert p.bytes == 0 and p._timer is None
+
+
 def test_the_oldest_goes_when_it_is_full():
     p = Prepared(limit=600)
     list(p.make(["a", "b"], lambda i: sentence()))
