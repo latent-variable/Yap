@@ -78,7 +78,7 @@ struct NoticeView: View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 15))
-                .foregroundStyle(Brand.violet)
+                .foregroundStyle(Brand.accent)
                 .accessibilityHidden(true)
             Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
         }

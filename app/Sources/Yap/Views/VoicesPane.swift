@@ -26,11 +26,11 @@ struct VoicesPane: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
                     EngineCard(title: "Kokoro", tagline: "Instant", detail: "54 voices · 8 languages",
-                               icon: "bolt.fill", gradient: Brand.voiceGradient,
+                               icon: "bolt.fill",
                                selected: shown == "kokoro", active: prefs.engine == "kokoro",
                                badge: nil) { pick("kokoro") }
                     EngineCard(title: "Pocket", tagline: "Natural", detail: "26 voices · cloning",
-                               icon: "sparkles", gradient: Brand.gradient,
+                               icon: "sparkles",
                                selected: shown == "pocket", active: prefs.engine == "pocket",
                                badge: state.hdInstalled ? nil : "Set up") { pick("pocket") }
                 }
@@ -39,7 +39,7 @@ struct VoicesPane: View {
             }
 
             if shown == "pocket" && !state.hdInstalled {
-                pocketSetup.glassCard(padding: 14)
+                pocketSetup.panel(padding: 14)
                 Spacer(minLength: 0)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -51,7 +51,7 @@ struct VoicesPane: View {
                             .disabled(shown != prefs.engine)
                         if shown == "pocket" {
                             Button { cloning = true } label: { Label("Clone a voice", systemImage: "plus") }
-                                .buttonStyle(CapsuleButtonStyle(gradient: Brand.gradient))
+                                .buttonStyle(CapsuleButtonStyle())
                         }
                     }
                     VoicePickerList(voices: state.combinedVoices, selectionId: state.currentVoiceId,
@@ -65,9 +65,7 @@ struct VoicesPane: View {
                     }
                     .padding(6)
                     .frame(minHeight: 180, maxHeight: .infinity)
-                    .background(.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
+                    .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
 
@@ -79,7 +77,7 @@ struct VoicesPane: View {
                     slider("Volume", $prefs.volume, 0...1, "%.0f%%", scale: 100)
                     slider("Pause", $prefs.pauseScale, 0...2.5, "%.2f×")
                 }
-                .glassCard()
+                .panel()
             }
         }
         .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 16)
@@ -123,7 +121,7 @@ struct VoicesPane: View {
                         if state.hdInstalled { state.selectEngine("pocket") }
                     }
                 } label: { Label("Download & enable Pocket", systemImage: "arrow.down.circle.fill") }
-                .buttonStyle(CapsuleButtonStyle(gradient: Brand.gradient))
+                .buttonStyle(CapsuleButtonStyle())
             }
         }
     }
@@ -144,7 +142,6 @@ struct VoicesPane: View {
 /// tag marks the one Yap speaks with.
 private struct EngineCard: View {
     let title: String, tagline: String, detail: String, icon: String
-    let gradient: LinearGradient
     let selected: Bool, active: Bool
     let badge: String?
     let action: () -> Void
@@ -152,9 +149,8 @@ private struct EngineCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(gradient)
-                    .frame(width: 36, height: 36)
-                    .overlay(Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white))
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                    .frame(width: 30, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(title).font(Brand.title(15, .bold))
@@ -168,9 +164,9 @@ private struct EngineCard: View {
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(.orange.opacity(0.18), in: Capsule())
                 } else if active {
-                    Text("In use").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    Text("In use").font(.caption2.weight(.semibold)).foregroundStyle(Brand.ink)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(gradient))
+                        .background(Capsule().fill(Brand.marker))
                 }
             }
             .padding(10)
@@ -178,8 +174,7 @@ private struct EngineCard: View {
             .background(.primary.opacity(selected ? 0.07 : 0.03),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? AnyShapeStyle(gradient) : AnyShapeStyle(.primary.opacity(0.1)),
-                              lineWidth: selected ? 2 : 0.5))
+                .strokeBorder(Brand.accent, lineWidth: selected ? 1.5 : 0))
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -230,9 +225,8 @@ struct CloneVoiceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.gradient)
-                    .frame(width: 40, height: 40)
-                    .overlay(Image(systemName: "person.wave.2.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white))
+                Image(systemName: "person.wave.2").font(.system(size: 24, weight: .medium))
+                    .frame(width: 40, height: 40).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Clone a voice").font(Brand.title(20, .bold))
                     Text("10–20 seconds of one clear voice is enough.").font(.callout).foregroundStyle(.secondary)
@@ -304,9 +298,9 @@ struct CloneVoiceSheet: View {
                 Button { state.testVoice("Hi, this is my new voice in Yap. How do I sound?") } label: {
                     Label("Preview", systemImage: "play.fill")
                 }
-                .buttonStyle(CapsuleButtonStyle(gradient: Brand.voiceGradient))
+                .buttonStyle(CapsuleButtonStyle())
             }
-            .glassCard()
+            .panel()
         }
     }
 
@@ -332,7 +326,7 @@ struct CloneVoiceSheet: View {
                         Label(recorder.recording ? String(format: "Stop  %.0fs", recorder.elapsed) : "Record from mic",
                               systemImage: recorder.recording ? "stop.circle.fill" : "mic.circle.fill")
                     }
-                    .buttonStyle(CapsuleButtonStyle(gradient: recorder.recording ? Brand.earsGradient : Brand.gradient))
+                    .buttonStyle(CapsuleButtonStyle())
                     .disabled((!nameReady && !recorder.recording) || saving)
                     Button { showImporter = true } label: { Label("Import a file…", systemImage: "square.and.arrow.down") }
                         .disabled(!nameReady || recorder.recording || saving)
@@ -372,7 +366,7 @@ struct CloneVoiceSheet: View {
                 Button { Task { await state.installCloningWeights { cloningLog = $0 } } } label: {
                     Label("Download & enable cloning", systemImage: "arrow.down.circle.fill")
                 }
-                .buttonStyle(CapsuleButtonStyle(gradient: Brand.gradient))
+                .buttonStyle(CapsuleButtonStyle())
             }
             Text("Model by Kyutai Labs, CC-BY-4.0. Yap downloads it from its own mirror and checks the checksum before use.")
                 .font(.caption2).foregroundStyle(.secondary)

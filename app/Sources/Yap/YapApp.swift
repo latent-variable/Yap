@@ -130,7 +130,7 @@ struct YapApp: App {
                 .environmentObject(state)
                 .environmentObject(prefs)
         } label: {
-            Image(systemName: state.status.symbol)
+            state.status.menuBarImage
         }
         .menuBarExtraStyle(.window)
 

@@ -1,19 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// `Yap --uishot <dir>` — render the menu popover (both halves) and every
+/// `Yap --uishot <dir> [--only menu,general]` — render the menu popover (both halves) and every
 /// Settings pane to PNGs, in light and dark, without opening the menu bar.
 ///
 /// For reviewing the UI from a terminal or handing it to a critic: the real
 /// views, the real environment objects, laid out in an off-screen window and
 /// drawn with `cacheDisplay`. Seeded with a sample "last read" so the cards
 /// show. Blur materials draw flat here, so the popover sits on a plain
-/// background that stands in for the menu material.
+/// background that stands in for the menu material. `--only` keeps the images whose
+/// names contain one of its words: the full set takes a minute.
 ///
 /// Run the bare `swift build` binary, not the bundle: its preferences live in
 /// the executable's own defaults domain, so the two keys it sets (which menu
 /// half and which pane is showing) never touch the installed app's settings.
 enum UIShotProbe {
+    private static var only: [String] {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--only"), i + 1 < a.count else { return [] }
+        return a[i + 1].split(separator: ",").map(String.init)
+    }
+
     static func run(dir: String) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -50,6 +57,18 @@ enum UIShotProbe {
                     if await shoot(view, width: MenuContent.width, height: nil, look: look,
                                    to: out.appending(path: "menu-\(tab.rawValue)-\(suffix).png")) { written += 1 }
                 }
+                // Live: the mic open, in the menu and in the floating window.
+                let ears = DictationController.shared.dictation
+                UserDefaults.standard.set(MenuTab.ears.rawValue, forKey: "menuTab")
+                ears.pose(.listening, partial: "Okay, let's ship the new onboarding flow, but keep the old one behind a flag",
+                          last: "Can you write a test for the empty cart case before you change anything?")
+                let ground = Color(nsColor: dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.96, alpha: 1))
+                if await shoot(MenuContent().environmentObject(state).environmentObject(prefs).background(ground),
+                               width: MenuContent.width, height: nil, look: look,
+                               to: out.appending(path: "menu-listening-\(suffix).png")) { written += 1 }
+                if await shoot(DictationHUD(controller: .shared).padding(20).background(ground), width: 500, height: nil,
+                               look: look, to: out.appending(path: "hud-\(suffix).png")) { written += 1 }
+                ears.pose(.idle)
                 let notice = NoticeView(title: "Same text as last read")
                     .padding(20).background(Color(nsColor: .windowBackgroundColor))
                 if await shoot(notice, width: 380, height: nil, look: look,
@@ -156,6 +175,7 @@ enum UIShotProbe {
     @MainActor
     private static func shoot<V: View>(_ view: V, width: CGFloat, height: CGFloat?,
                                        look: NSAppearance?, to url: URL) async -> Bool {
+        guard only.isEmpty || only.contains(where: url.lastPathComponent.contains) else { return false }
         let host = NSHostingView(rootView: view)
         let size = height.map { CGSize(width: width, height: $0) }
             ?? CGSize(width: width, height: host.fittingSize.height)

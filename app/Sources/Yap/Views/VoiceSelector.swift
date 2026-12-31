@@ -57,11 +57,8 @@ struct VoicePickerList: View {
     var body: some View {
         VStack(spacing: 6) {
             if pocketAvailable {
-                Picker("", selection: Binding(get: { engine }, set: { onSelectEngine($0) })) {
-                    Text("Kokoro").tag("kokoro")
-                    Text("Pocket").tag("pocket")
-                }
-                .labelsHidden().pickerStyle(.segmented)
+                PillSwitch(selection: Binding(get: { engine }, set: { onSelectEngine($0) }),
+                           options: [("kokoro", "Kokoro", nil), ("pocket", "Pocket", nil)])
             }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.caption)
@@ -77,7 +74,7 @@ struct VoicePickerList: View {
             ScrollViewReader { proxy in
                 List {
                     ForEach(grouped, id: \.0) { section, list in
-                        Section(section) { ForEach(list) { row($0) } }
+                        Section(section.replacingOccurrences(of: "✨ ", with: "")) { ForEach(list) { row($0) } }
                     }
                     if grouped.isEmpty {
                         // An empty search that finds nothing means the list never
@@ -136,7 +133,7 @@ struct VoicePickerList: View {
             }
         }
         .id(v.id)
-        .listRowBackground(v.id == selectionId ? Color.accentColor.opacity(0.15) : Color.clear)
+        .listRowBackground(v.id == selectionId ? Color.primary.opacity(0.09) : Color.clear)
     }
 
     static let lockedHelp =
@@ -153,10 +150,11 @@ struct VoiceMenuButton: View {
     var onPick: (EngineVoice) -> Void
     @State private var open = false
 
+    private var cloned: Bool { voices.first { $0.id == selectionId }?.section.contains("Cloned") ?? false }
+
     private var current: String {
         if let v = voices.first(where: { $0.id == selectionId }) {
-            // Mark cloned voices with the sparkle; catalog voices read plain.
-            return v.section.contains("Cloned") ? "✨ \(v.label)" : v.label
+            return v.label
         }
         return selectionId.split(separator: ":").last.map(String.init) ?? selectionId
     }
@@ -165,13 +163,13 @@ struct VoiceMenuButton: View {
         Button { open.toggle() } label: {
             HStack(spacing: 8) {
                 Text(String(current.drop(while: { !$0.isLetter }).prefix(1)).uppercased())
-                    .font(Brand.title(12, .bold)).foregroundStyle(.white)
+                    .font(.system(size: 12, weight: .bold))
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(engine == "pocket" ? Brand.gradient : Brand.voiceGradient))
+                    .background(Circle().fill(.primary.opacity(0.12)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(current).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.tail)
-                    Text(engine == "pocket" ? "Pocket TTS" : "Kokoro")
+                    Text(engine == "pocket" ? (cloned ? "Pocket, cloned" : "Pocket") : "Kokoro")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -180,8 +178,6 @@ struct VoiceMenuButton: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(maxWidth: .infinity)
             .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

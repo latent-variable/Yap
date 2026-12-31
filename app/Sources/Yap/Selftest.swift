@@ -28,6 +28,21 @@ enum Selftest {
             print("  ✗ not in the sidebar: \(missing.map(\.title)); listed twice: \(doubled.map(\.title))")
         }
 
+        print("The app icon and the app draw the same mark")
+        // The icon script runs alone, so it carries its own copy of the bars. Only a
+        // source checkout has the script; the installed app skips this.
+        let iconScript = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../../scripts/make_icon.swift")
+        if let script = try? String(contentsOf: iconScript, encoding: .utf8) {
+            let bars = MarkBars.y.map { String(format: "(%.2f, %.2f)", $0.top, $0.bottom) }.joined(separator: ", ")
+            if script.contains("[\(bars)]"), script.contains("barWidth: CGFloat = \(MarkBars.width)") {
+                print("  ✓ same bars")
+            } else {
+                failures += 1
+                print("  ✗ scripts/make_icon.swift no longer matches MarkBars")
+            }
+        }
+
         print("Preprocess — Markdown profile")
         let md = "## Title\n\nSee **bold** and [link](https://x.com) plus `code`.\n- one\n- two"
         let mdOut = Preprocess.clean(md, options: Preprocess.options(for: .markdown), custom: [])

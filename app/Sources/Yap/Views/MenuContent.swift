@@ -56,27 +56,20 @@ struct MenuContent: View {
             }
 
             PillSwitch(selection: $tab, options: [
-                (MenuTab.ears, "Ears", "mic.fill", Brand.earsGradient),
-                (MenuTab.voice, "Voice", "speaker.wave.2.fill", Brand.voiceGradient),
+                (MenuTab.ears, "Ears", "mic.fill"),
+                (MenuTab.voice, "Voice", "speaker.wave.2.fill"),
             ])
 
             Group {
                 if tab == .ears { EarsSection() } else { voiceSection }
             }
 
+            Divider()
             footer
         }
-        .padding(14)
+        .padding(16)
         .frame(width: Self.width)
-        // A faint wash of the brand colour behind the header. Fixed height and
-        // pinned to the top, so it can never feed back into the popover's size.
-        .background(alignment: .top) {
-            LinearGradient(colors: [(tab == .ears ? Brand.magenta : Brand.violet).opacity(0.16), .clear],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 120)
-                .allowsHitTesting(false)
-        }
-        .tint(tab == .ears ? Brand.magenta : Brand.violet)
+        .tint(Brand.accent)
         .onAppear { state.refreshHD() }   // pick up newly added HD voices
     }
 
@@ -84,7 +77,7 @@ struct MenuContent: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            BrandMark(size: 36, active: busy)
+            BrandMark(size: 36, motion: motion)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Yap").font(Brand.title(17, .bold))
                 Text("Voice & ears, all local")
@@ -138,18 +131,23 @@ struct MenuContent: View {
 
     private var statusColor: Color {
         switch dictation.state {
-        case .listening, .finishing, .transcribing: return Brand.magenta
+        case .listening, .finishing, .transcribing: return Brand.accent
         case .loadingModel: return .orange
         case .error:        return .red
         case .idle:         break
         }
-        if state.preparing { return Brand.violet }
+        if state.preparing { return .orange }
         switch state.status {
         case .idle:                  return .green
-        case .reading, .capturing:   return Brand.violet
+        case .reading, .capturing:   return Brand.accent
         case .paused, .loadingModel: return .orange
         case .error:                 return .red
         }
+    }
+
+    private var motion: MarkMotion {
+        if dictation.state == .listening { return .hearing }
+        return state.status == .reading ? .speaking : .still
     }
 
     private var busy: Bool {
@@ -193,7 +191,7 @@ struct MenuContent: View {
                         .offset(x: state.status == .reading ? 0 : 2)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(OrbButtonStyle(gradient: Brand.voiceGradient, glow: Brand.violet))
+                .buttonStyle(OrbButtonStyle())
                 .accessibilityLabel(state.status == .reading ? "Pause"
                                     : state.status == .paused ? "Resume" : "Read selection")
                 .help(reading ? "Pause or resume" : "Read the selected text, or the clipboard if nothing is selected")
@@ -213,7 +211,8 @@ struct MenuContent: View {
                         .accessibilityLabel("Stop reading")
                 }
             }
-            .glassCard(radius: 14, padding: 12)
+
+            Divider()
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -233,7 +232,9 @@ struct MenuContent: View {
                 HStack(spacing: 8) {
                     Image(systemName: "hare.fill").font(.caption).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    Slider(value: $prefs.speed, in: 0.5...2.0, step: 0.05)
+                    // Rounded here, not with `step:`, which draws a row of ticks.
+                    Slider(value: Binding(get: { prefs.speed },
+                                          set: { prefs.speed = ($0 * 20).rounded() / 20 }), in: 0.5...2.0)
                         .controlSize(.small)
                         .accessibilityLabel("Speed")
                     Text(String(format: "%.2f×", prefs.speed))
@@ -241,10 +242,13 @@ struct MenuContent: View {
                         .frame(width: 40, alignment: .trailing)
                 }
             }
-            .glassCard()
 
-            if !state.lastCleaned.isEmpty {
-                LastResultCard(title: "Last read", icon: "text.quote", text: state.lastCleaned) {
+            Divider()
+
+            if state.lastCleaned.isEmpty {
+                FirstTime(half: .voice, text: "Highlight text in any app and Yap reads it aloud.")
+            } else {
+                LastResultCard(title: "Last read", text: state.lastCleaned) {
                     if state.lastMethod != .none {
                         Text("via \(state.lastMethod.rawValue)")
                             .font(.caption2).foregroundStyle(.tertiary)
@@ -276,16 +280,16 @@ struct MenuContent: View {
     private func updateBanner(_ update: UpdateChecker.Release) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Update available — \(update.version)", systemImage: "arrow.down.circle.fill")
-                .font(.caption.bold()).foregroundStyle(Brand.violet)
+                .font(.caption.bold()).foregroundStyle(Brand.accent)
             Text("You're on \(UpdateChecker.currentVersion). Update with “brew upgrade yap”, or download the new release.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Release notes & download") { NSWorkspace.shared.open(update.url) }
-                .buttonStyle(CapsuleButtonStyle(gradient: Brand.voiceGradient))
+                .buttonStyle(CapsuleButtonStyle())
                 .controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Brand.violet.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var permissionBanner: some View {
@@ -316,9 +320,7 @@ struct ShortcutChip: View {
         Text(KeyName.describe(combo))
             .font(.caption.monospaced().weight(.semibold))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+            .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityLabel("Shortcut \(KeyName.describe(combo))")
     }
 }
@@ -347,14 +349,11 @@ struct CopyButton: View {
 /// the old disclosure dropdown so copying is a single click.
 struct LastResultCard<Actions: View>: View {
     let title: String
-    var icon = "text.quote"
     let text: String
     @ViewBuilder var actions: () -> Actions
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title.uppercased(), systemImage: icon)
-                .font(.caption2.weight(.semibold)).tracking(0.4)
-                .foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
             // Fixed-height, line-limited, truncated — NOT a ScrollView. A
             // ScrollView here (plus .textSelection) made the MenuBarExtra(.window)
             // content renegotiate its size on every display cycle, so CoreAnimation
@@ -375,18 +374,21 @@ struct LastResultCard<Actions: View>: View {
                 actions()
             }
         }
-        .glassCard()
     }
 }
 
-/// Section header (kept for any future use / accessibility labelling).
-func menuSectionLabel(_ title: String, _ icon: String) -> some View {
-    HStack(spacing: 5) {
-        Image(systemName: icon).font(.caption2)
-        Text(title.uppercased()).font(.caption2.weight(.semibold)).tracking(0.5)
-        Spacer()
+/// Where the last result will be, before there is one: what this half does.
+struct FirstTime: View {
+    let half: MenuTab
+    let text: String
+    var body: some View {
+        HStack(spacing: 14) {
+            FlowPicture(half: half)
+            Text(text).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .foregroundStyle(.secondary)
 }
 
 // MARK: - Ears (dictation)
@@ -410,23 +412,16 @@ struct EarsSection: View {
             HStack(spacing: 12) {
                 Button { controller.toggle() } label: {
                     Image(systemName: listening ? "stop.fill" : "mic.fill")
-                        .symbolEffect(.pulse, isActive: listening)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(OrbButtonStyle(gradient: Brand.earsGradient, glow: Brand.magenta))
+                .buttonStyle(OrbButtonStyle())
                 .accessibilityLabel(listening ? "Stop and insert" : "Dictate")
                 .help("Dictate — press, speak, press again to insert")
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Text(headline).font(Brand.title(15)).lineLimit(1)
-                        if listening {
-                            Image(systemName: "waveform")
-                                .font(.callout.weight(.semibold))
-                                .foregroundStyle(Brand.earsGradient)
-                                .symbolEffect(.variableColor.iterative.reversing, isActive: true)
-                                .accessibilityHidden(true)
-                        } else if working {
+                        if working {
                             ProgressView().controlSize(.mini)
                         }
                     }
@@ -446,7 +441,8 @@ struct EarsSection: View {
                 }
                 Spacer(minLength: 0)
             }
-            .glassCard(radius: 14, padding: 12)
+
+            Divider()
 
             HStack {
                 Label("Language", systemImage: "globe")
@@ -462,13 +458,17 @@ struct EarsSection: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .tint(nil)
                 .fixedSize()
                 .disabled(listening || working)
             }
-            .glassCard(padding: 8)
 
-            if !dictation.lastFinal.isEmpty {
-                LastResultCard(title: "Last dictation", icon: "text.bubble", text: dictation.lastFinal) {
+            Divider()
+
+            if dictation.lastFinal.isEmpty {
+                FirstTime(half: .ears, text: "Say it, and Yap types it where your cursor is.")
+            } else {
+                LastResultCard(title: "Last dictation", text: dictation.lastFinal) {
                     Spacer()
                     CopyButton(text: dictation.lastFinal)
                     Button { TextInsert.insertAtCursor(dictation.lastFinal) } label: {
