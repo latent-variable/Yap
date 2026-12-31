@@ -38,6 +38,27 @@ final class SpeechAheadTests: XCTestCase {
         XCTAssertEqual(why, "speaking")
     }
 
+    /// As `AppState.prepare` does it: cancel the one there is, then begin the newer.
+    @MainActor
+    func testANewerOneReplacesItAndItsCallerIsTold() async throws {
+        var current: Task<Void, Error>?
+        // The stream ends either way when it is cancelled: with an error, or as if done.
+        for failing in [true, false] {
+            let first = Task {
+                try await SpeechAhead.run(refusal: { nil }, make: {
+                    do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { if failing { throw error } }
+                }, started: { current = $0 }, replaced: { current != $0 })
+            }
+            let before = current
+            while current == before { await Task.yield() }
+            current?.cancel()
+            let second = try await SpeechAhead.run(refusal: { nil }, make: {}, started: { current = $0 }, replaced: { current != $0 })
+            XCTAssertNil(second)
+            let why = try await first.value
+            XCTAssertEqual(why, "replaced")
+        }
+    }
+
     @MainActor
     func testACallerThatGoesAwayEndsIt() async throws {
         let run = Task { try await SpeechAhead.run(refusal: { nil }, make: { try await Task.sleep(nanoseconds: 20_000_000_000) }) }
