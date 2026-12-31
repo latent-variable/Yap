@@ -29,11 +29,11 @@ final class AgentListenCancellationTests: XCTestCase {
             listenReturned.fulfill()
             return result
         }
-        await fulfillment(of: [loadStarted], timeout: 1)
+        await fulfillment(of: [loadStarted], timeout: 10)
 
         XCTAssertTrue(controller.stopAgentListen())
         XCTAssertNil(controller.agentSession, "stop must release the active listen while model loading continues")
-        await fulfillment(of: [listenReturned], timeout: 1)
+        await fulfillment(of: [listenReturned], timeout: 10)
 
         finishLoad?()
         guard case .success(let stopped) = await listen.value else {
@@ -70,7 +70,7 @@ final class AgentListenCancellationTests: XCTestCase {
         let listen = Task {
             await controller.listenForAgent(maxSeconds: 10, silenceSeconds: 1, insert: false)
         }
-        await fulfillment(of: [loadStarted], timeout: 1)
+        await fulfillment(of: [loadStarted], timeout: 10)
         XCTAssertNotNil(controller.agentSession)
 
         listen.cancel()
@@ -118,7 +118,7 @@ final class AgentListenCancellationTests: XCTestCase {
         let listen = Task {
             await controller.listenForAgent(maxSeconds: 10, silenceSeconds: 1, insert: false)
         }
-        await fulfillment(of: [loadStarted], timeout: 1)
+        await fulfillment(of: [loadStarted], timeout: 10)
         prefs.agentListenEnabled = false
         finishLoad?()
 

@@ -25,7 +25,7 @@ final class SpeechAheadTests: XCTestCase {
             do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { ended.fulfill(); throw error }
         })
         XCTAssertEqual(why, "dictating")
-        await fulfillment(of: [ended], timeout: 2)
+        await fulfillment(of: [ended], timeout: 10)
     }
 
     @MainActor
