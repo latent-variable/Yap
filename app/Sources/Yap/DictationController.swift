@@ -685,7 +685,8 @@ struct DictationHUD: View {
             HStack(spacing: 8) {
                 statusDot
                 Text(statusLabel)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(dictation.state == .listening ? .primary : .secondary)
                 Spacer()
                 if controller.targetIcon != nil || !controller.targetName.isEmpty {
                     Text("→").font(.caption2).foregroundStyle(.secondary)
@@ -702,11 +703,11 @@ struct DictationHUD: View {
         .frame(width: 460, alignment: .leading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.08)))
-        // A live mic gets the ears gradient on the rim: you can tell from the
-        // corner of your eye that Yap is listening.
+        // A live mic gets the marker on the rim: you can tell from the corner of
+        // your eye that Yap is listening.
         .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(Brand.earsGradient, lineWidth: 1.5)
-            .opacity(dictation.state == .listening ? 0.85 : 0))
+            .strokeBorder(Brand.marker, lineWidth: 2)
+            .opacity(dictation.state == .listening ? 1 : 0))
         .animation(.easeOut(duration: 0.2), value: dictation.state == .listening)
         // Report the box's natural height so the panel can grow/shrink to fit.
         .background(GeometryReader { g in
@@ -765,12 +766,9 @@ struct DictationHUD: View {
     @ViewBuilder private var statusDot: some View {
         switch dictation.state {
         case .listening:
-            Image(systemName: "waveform")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Brand.earsGradient)
-                .symbolEffect(.variableColor.iterative.reversing, isActive: true)
-                .frame(width: 16, height: 12)
-        case .finishing:   Circle().fill(Brand.magenta).frame(width: 9, height: 9)
+            // The bars follow the microphone, so you can see it hears you.
+            YapMark(size: 16, motion: .hearing, color: Brand.accent, level: { [dictation] in dictation.loudness })
+        case .finishing:   Circle().fill(Brand.accent).frame(width: 9, height: 9)
         case .loadingModel, .transcribing:
             ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 9, height: 9)
         case .error:       Circle().fill(.orange).frame(width: 9, height: 9)

@@ -15,14 +15,15 @@ enum Status: Equatable {
         case .error(let m): return "Error: \(m)"
         }
     }
-    var symbol: String {
+    /// The menu-bar icon: the mark at rest, a wave while speaking.
+    var menuBarImage: Image {
         switch self {
-        case .idle: return "waveform.badge.mic"
-        case .loadingModel: return "arrow.down.circle"
-        case .capturing: return "text.viewfinder"
-        case .reading: return "waveform.circle.fill"
-        case .paused: return "pause.circle.fill"
-        case .error: return "exclamationmark.triangle.fill"
+        case .idle: return Image(nsImage: MenuBarIcon.image(.rest))
+        case .reading: return Image(nsImage: MenuBarIcon.image(.wave))
+        case .paused: return Image(nsImage: MenuBarIcon.image(.paused))
+        case .loadingModel: return Image(systemName: "arrow.down.circle")
+        case .capturing: return Image(systemName: "text.viewfinder")
+        case .error: return Image(systemName: "exclamationmark.triangle.fill")
         }
     }
 }

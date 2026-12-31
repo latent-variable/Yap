@@ -43,32 +43,16 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .general:     return "gearshape.fill"
+        case .general:     return "gearshape"
         case .voice:       return "waveform"
-        case .dictation:   return "mic.fill"
-        case .capture:     return "lock.shield.fill"
+        case .dictation:   return "mic"
+        case .capture:     return "lock.shield"
         case .cleanup:     return "wand.and.stars"
         case .shortcut:    return "command"
         case .history:     return "clock.arrow.circlepath"
-        case .agents:      return "sparkles"
-        case .models:      return "shippingbox.fill"
+        case .agents:      return "terminal"
+        case .models:      return "shippingbox"
         case .diagnostics: return "stethoscope"
-        }
-    }
-
-    /// The tile behind the icon, System Settings style.
-    var tile: AnyShapeStyle {
-        switch self {
-        case .general:     return AnyShapeStyle(Color.gray.gradient)
-        case .shortcut:    return AnyShapeStyle(Color.blue.gradient)
-        case .history:     return AnyShapeStyle(Color.green.gradient)
-        case .voice:       return AnyShapeStyle(Brand.voiceGradient)
-        case .dictation:   return AnyShapeStyle(Brand.earsGradient)
-        case .cleanup:     return AnyShapeStyle(Color.orange.gradient)
-        case .capture:     return AnyShapeStyle(Color.teal.gradient)
-        case .agents:      return AnyShapeStyle(Brand.gradient)
-        case .models:      return AnyShapeStyle(Color.brown.gradient)
-        case .diagnostics: return AnyShapeStyle(Color.red.gradient)
         }
     }
 
@@ -80,21 +64,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         ("Agents", [.agents]),
         ("System", [.capture, .models, .diagnostics]),
     ]
-}
-
-/// The coloured rounded-square icon used in the sidebar and the pane header.
-struct SettingsIcon: View {
-    let tab: SettingsTab
-    var size: CGFloat = 22
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill(tab.tile)
-            .frame(width: size, height: size)
-            .overlay(Image(systemName: tab.icon)
-                .font(.system(size: size * 0.5, weight: .semibold))
-                .foregroundStyle(.white))
-            .accessibilityHidden(true)
-    }
 }
 
 struct SettingsView: View {
@@ -111,8 +80,9 @@ struct SettingsView: View {
                 ForEach(SettingsTab.groups, id: \.title) { group in
                     Section(group.title) {
                         ForEach(group.tabs) { tab in
-                            Label { Text(tab.title) } icon: { SettingsIcon(tab: tab, size: 20) }
+                            Label(tab.title, systemImage: tab.icon)
                                 .tag(tab)
+                                .listItemTint(.monochrome)
                         }
                     }
                 }
@@ -129,7 +99,7 @@ struct SettingsView: View {
             }
             .navigationTitle(pane.title)
         }
-        .tint(Brand.violet)
+        .tint(Brand.accent)
         // Keep "on" toggles visibly accent-colored even when the window isn't key
         // (Yap is a menu-bar accessory, so Settings is often inactive — stock
         // switches would gray out and you couldn't tell what's on). See StableToggleStyle.
@@ -144,9 +114,8 @@ struct SettingsView: View {
 
     private var paneHeader: some View {
         HStack(spacing: 12) {
-            SettingsIcon(tab: pane, size: 38)
             VStack(alignment: .leading, spacing: 2) {
-                Text(pane.title).font(Brand.title(20, .bold))
+                Text(pane.title).font(Brand.title(22, .bold))
                 Text(pane.subtitle).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
@@ -195,10 +164,14 @@ private struct GeneralTab: View {
     var body: some View {
         Form {
             Section("Features") {
-                Toggle("Reading aloud (voice)", isOn: $prefs.voiceEnabled)
-                    .onChange(of: prefs.voiceEnabled) { _, _ in state.reapplyHotKey() }
-                Toggle("Dictation (ears)", isOn: $prefs.dictationEnabled)
-                    .onChange(of: prefs.dictationEnabled) { _, _ in DictationController.shared.reapplyHotKey() }
+                Toggle(isOn: $prefs.dictationEnabled) {
+                    feature(.ears, "Dictation (ears)", "Your speech, typed at the cursor.", prefs.dictationHotKey)
+                }
+                .onChange(of: prefs.dictationEnabled) { _, _ in DictationController.shared.reapplyHotKey() }
+                Toggle(isOn: $prefs.voiceEnabled) {
+                    feature(.voice, "Reading aloud (voice)", "Text you highlight, spoken.", prefs.hotKey)
+                }
+                .onChange(of: prefs.voiceEnabled) { _, _ in state.reapplyHotKey() }
                 Text("Turn a feature off to disable its global shortcut. The other keeps working. With Dictation on, its models load at launch and download if missing. While it is off, the menu's Dictate button and Settings ▸ Models can still download them.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -239,6 +212,19 @@ private struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private extension GeneralTab {
+    func feature(_ half: MenuTab, _ name: String, _ what: String, _ combo: HotKeyCombo) -> some View {
+        HStack(spacing: 16) {
+            FlowPicture(half: half)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) { Text(name).fontWeight(.medium); ShortcutChip(combo: combo) }
+                Text(what).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -376,9 +362,8 @@ private struct CleanupTab: View {
                     }.frame(height: 110).border(.quaternary)
                 }
             }
-            Picker("Profile", selection: $prefs.profile) {
-                ForEach(Profile.allCases) { Text($0.label).tag($0) }
-            }.pickerStyle(.segmented)
+            PillSwitch(selection: $prefs.profile, options: Profile.allCases.map { ($0, $0.label, nil) })
+                .accessibilityLabel("Profile")
 
             HStack {
                 Text("Custom regex rules").font(.headline)
@@ -462,7 +447,7 @@ private struct HotKeyRecorder: View {
             recording ? startMonitor() : stopMonitor()
         } label: {
             Text(recording ? "Press keys…" : (conflicted ? "Already in use" : KeyName.describe(combo)))
-                .font(.body.monospaced())
+                .font(.system(size: 13, weight: .medium)).tracking(1.5)
                 .frame(minWidth: 110)
                 .foregroundStyle(conflicted ? Color.orange : Color.primary)
                 .padding(.horizontal, 10).padding(.vertical, 4)
@@ -541,12 +526,10 @@ private struct HistoryTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("", selection: $kind) {
-                Text("Dictated (\(history.dictated.count))").tag(HistoryEntry.Kind.dictated)
-                Text("Spoken (\(history.spoken.count))").tag(HistoryEntry.Kind.spoken)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            PillSwitch(selection: $kind, options: [
+                (.dictated, "Dictated (\(history.dictated.count))", nil),
+                (.spoken, "Spoken (\(history.spoken.count))", nil),
+            ])
 
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -649,11 +632,11 @@ private struct HistoryRow: View {
                 Button { copy() } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 }
-                .buttonStyle(.borderless).help("Copy")
+                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy")
                 Button(role: .destructive) { delete() } label: {
                     Image(systemName: "trash")
                 }
-                .buttonStyle(.borderless).help("Delete")
+                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Delete")
             }
 
             Text(entry.text)
@@ -778,7 +761,7 @@ private struct ModelsTab: View {
                             await state.installHD { line in hdInstallLog += line + "\n" }
                             hdInstalling = false
                         }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(CapsuleButtonStyle())
                 } else if state.backend.ownsProcess {
                     Button("Delete model", role: .destructive) { confirmDeleteHD = true }
                 } else {
@@ -824,7 +807,7 @@ private struct ModelsTab: View {
                     } else {
                         Button("Download model") {
                             dictation.requestLoad(dictation.engineChoice)
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(CapsuleButtonStyle())
                     }
                 }
                 Text("English uses Parakeet Flash (streaming) and Parakeet TDT v2 (final); Multilingual uses Nemotron (streaming) and Parakeet TDT v3 (final). The selected pair downloads at launch when Dictation is on, or when you request it here.")
