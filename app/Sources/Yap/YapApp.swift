@@ -68,8 +68,8 @@ enum YapMain {
         }
         if let i = CommandLine.arguments.firstIndex(of: "--dictbench") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""
-            let v3 = CommandLine.arguments.count > i + 2 && CommandLine.arguments[i + 2] == "v3"
-            DictationProbe.runBench(path: path, version: v3 ? .v3 : .v2)
+            let name = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : ""
+            DictationProbe.runBench(path: path, model: BatchEar.Model(rawValue: name) ?? .unified)
         }
         if let i = CommandLine.arguments.firstIndex(of: "--dictending") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""

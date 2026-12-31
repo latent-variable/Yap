@@ -464,13 +464,19 @@ enum Selftest {
         // batch model and ran it over Spanish audio; the garbage overrode the correct
         // live transcript, because a non-empty accurate pass always wins.
         checkBool("batch model matching the session is used",
-                  Dictation.batchModelUsable(loaded: .v3, session: .v3), true)
+                  Dictation.batchModelUsable(loaded: .multilingual, session: .multilingual), true)
         checkBool("batch model from a later engine switch is refused",
-                  Dictation.batchModelUsable(loaded: .v2, session: .v3), false)
+                  Dictation.batchModelUsable(loaded: .english, session: .multilingual), false)
         checkBool("no batch model loaded yet is refused",
-                  Dictation.batchModelUsable(loaded: nil, session: .v3), false)
+                  Dictation.batchModelUsable(loaded: nil, session: .multilingual), false)
         checkBool("no session binding is refused",
-                  Dictation.batchModelUsable(loaded: .v2, session: nil), false)
+                  Dictation.batchModelUsable(loaded: .english, session: nil), false)
+
+        // Unified names words late; the seam and the read-aloud light need v2's times.
+        let shifted = BatchEar.earlier([TokenTiming(token: " a", tokenId: 1, startTime: 0.1, endTime: 0.5, confidence: 1),
+                                        TokenTiming(token: " b", tokenId: 2, startTime: 1.0, endTime: 1.5, confidence: 1)], by: 0.32)
+        checkBool("late word times move earlier, never before the audio",
+                  shifted[0].startTime == 0 && abs(shifted[1].startTime - 0.68) < 1e-9 && shifted.allSatisfy { $0.endTime >= $0.startTime }, true)
 
         print("AppMigration — recursive merge never strands files")
         do {

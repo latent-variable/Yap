@@ -27,9 +27,12 @@ final class Dictation: ObservableObject {
             self == .english ? .parakeetEou160ms : .nemotron560ms
         }
         /// High-accuracy batch model for the final re-transcription on stop —
-        /// Parakeet TDT v2 (English) / v3 (multilingual). FluidVoice's two-model
-        /// design: fast streaming for the live feel, this for the inserted text.
-        var finalVersion: AsrModelVersion { self == .english ? .v2 : .v3 }
+        /// FluidVoice's two-model design: fast streaming for the live feel, this for
+        /// the inserted text. Why these: `docs/agent/ears.md`, *Which model*.
+        var finalModel: BatchEar.Model {
+            if self == .multilingual { return .v3 }
+            return Dictation.probeModel ?? .unified
+        }
     }
 
     enum State: Equatable {
@@ -60,8 +63,8 @@ final class Dictation: ObservableObject {
     /// text, which is the degradation this path already documents.
     ///
     /// Pure and nonisolated so `--selftest` can cover it.
-    nonisolated static func batchModelUsable(loaded: AsrModelVersion?,
-                                             session: AsrModelVersion?) -> Bool {
+    nonisolated static func batchModelUsable(loaded: EngineChoice?,
+                                             session: EngineChoice?) -> Bool {
         guard let loaded, let session else { return false }
         return loaded == session
     }
@@ -98,7 +101,7 @@ final class Dictation: ObservableObject {
     /// The batch-model version this session's audio belongs to, captured with
     /// `sessionManager`. `engineChoice` is live and moves under a session, so the
     /// batch guards key on this instead.
-    private var sessionFinalVersion: AsrModelVersion?
+    private var sessionChoice: EngineChoice?
     private let audio = AVAudioEngine()
     private var pump: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?   // supersedable engine load (last wins)
@@ -106,12 +109,12 @@ final class Dictation: ObservableObject {
     // can enqueue without touching main-actor state.
     private nonisolated let pending = BufferQueue()
 
-    // Full-utterance audio kept for the accurate final pass (Parakeet v2/v3
+    // Full-utterance audio kept for the accurate final pass (`BatchEar`
     // batch over everything you said), plus the loaded batch model.
     private nonisolated let recorder = BufferQueue()
     private var captureFormat: AVAudioFormat?
-    private var finalASR: AsrManager?
-    private var finalVersionLoaded: AsrModelVersion?
+    private var finalASR: BatchEar?
+    private var finalLoadedFor: EngineChoice?
     private var finalTask: Task<Void, Never>?   // tracked final-pass (v2/v3) warm-up
     private var refineTask: Task<Void, Never>?  // rolling accurate-preview loop
     /// Bumped per capture session to reject stale preview writes.
@@ -239,9 +242,8 @@ final class Dictation: ObservableObject {
             // Warm the high-accuracy final-pass model in the background so it's
             // ready by the time you stop talking. Best-effort, and tracked so a
             // later engine switch or a model delete can cancel it.
-            let fv = choice.finalVersion
             finalTask?.cancel()
-            finalTask = Task { [weak self] in await self?.loadFinalModel(fv) }
+            finalTask = Task { [weak self] in await self?.loadFinalModel(for: choice) }
         } catch is CancellationError {
             return   // superseded by a newer switch — not a real failure
         } catch {
@@ -256,22 +258,33 @@ final class Dictation: ObservableObject {
         }
     }
 
-    /// Load the batch Parakeet v2/v3 model used to re-transcribe the full
-    /// utterance accurately on stop. Best-effort — if it isn't ready, the live
-    /// streaming transcript is used as-is (no regression).
-    private func loadFinalModel(_ version: AsrModelVersion) async {
-        if finalVersionLoaded == version, finalASR != nil { return }
+    /// Probe-only (`YAP_BATCH_MODEL=v2`): measure another English model.
+    nonisolated static let probeModel = ProcessInfo.processInfo.environment["YAP_BATCH_MODEL"].flatMap(BatchEar.Model.init)
+
+    /// Load the batch model that re-transcribes the utterance on stop. Best-effort:
+    /// until it is ready, the live streaming transcript is used as it is.
+    private func loadFinalModel(for choice: EngineChoice) async {
+        let wanted = choice.finalModel
+        if finalLoadedFor == choice, finalASR?.model == wanted { return }
+        // An update brings a new model to download. The one already on disk does the
+        // work until it lands, and keeps doing it when there is no network.
+        if wanted == .unified, !wanted.onDisk, BatchEar.Model.v2.onDisk {
+            await installFinalModel(.v2, for: choice, download: false)
+        }
+        guard !Task.isCancelled else { return }
+        await installFinalModel(wanted, for: choice, download: true)
+    }
+
+    private func installFinalModel(_ model: BatchEar.Model, for choice: EngineChoice, download: Bool) async {
         do {
-            let models = try await AsrModels.downloadAndLoad(version: version)
-            let mgr = AsrManager(config: .default)
-            try await mgr.loadModels(models)
+            let ear = try await BatchEar.load(model, download: download)
             // The user may have switched engines (or this task was cancelled by a
-            // delete) while it loaded — don't install a now-stale model.
-            guard !Task.isCancelled, engineChoice.finalVersion == version else { return }
-            finalASR = mgr
-            finalVersionLoaded = version
+            // delete) while it loaded: don't install a now-stale model.
+            guard !Task.isCancelled, engineChoice == choice else { return }
+            finalASR = ear
+            finalLoadedFor = choice
         } catch {
-            if finalVersionLoaded == version { finalASR = nil; finalVersionLoaded = nil }
+            Log.write("dictation: \(model.rawValue) did not load: \(error.localizedDescription)")
         }
     }
 
@@ -323,7 +336,7 @@ final class Dictation: ObservableObject {
                     if let open = Dictation.captureOpener { try open(self) }
                     else { try self.beginCapture(into: manager) }
                     self.sessionManager = manager   // bind for the whole session
-                    self.sessionFinalVersion = choice.finalVersion
+                    self.sessionChoice = choice
                     self.state = .listening
                     self.startRefineLoop()      // accurate preview, layered over streaming
                     onOpen()
@@ -353,7 +366,7 @@ final class Dictation: ObservableObject {
         // read may already have replaced `manager` with one that never saw this
         // audio, which flushed an empty transcript over real speech.
         guard state == .listening, let manager = sessionManager else { return nil }
-        defer { sessionManager = nil; sessionFinalVersion = nil }
+        defer { sessionManager = nil; sessionChoice = nil }
         let t0 = Date()
         // Flip state first: a second press during the awaits below must not start
         // another stop, and a preview pass finishing now must not publish.
@@ -512,7 +525,7 @@ final class Dictation: ObservableObject {
         // under — not merely the currently-selected engine, which the picker can
         // move mid-session.
         guard let finalASR,
-              Dictation.batchModelUsable(loaded: finalVersionLoaded, session: sessionFinalVersion),
+              Dictation.batchModelUsable(loaded: finalLoadedFor, session: sessionChoice),
               !buffers.isEmpty else {
             finalPassMiss = buffers.isEmpty ? "nothing recorded" : "batch model not ready"
             return nil
@@ -577,7 +590,7 @@ final class Dictation: ObservableObject {
             // Need the accurate model, matching the engine THIS session started on.
             // Otherwise leave the streaming `partial` to drive the HUD.
             guard let finalASR,
-                  Dictation.batchModelUsable(loaded: finalVersionLoaded, session: sessionFinalVersion)
+                  Dictation.batchModelUsable(loaded: finalLoadedFor, session: sessionChoice)
             else { continue }
             // Cheap frame count on the main actor for the gates; the expensive
             // snapshot + concat (a memcpy of the whole utterance) runs off-main so a
@@ -669,7 +682,7 @@ final class Dictation: ObservableObject {
         refineTask = nil
         manager = nil
         finalASR = nil
-        finalVersionLoaded = nil
+        finalLoadedFor = nil
         modelReady = false
         if case .error = state {} else { state = .idle }
         // The models are hundreds of MB — remove them off the main thread so the
@@ -728,7 +741,7 @@ final class Dictation: ObservableObject {
         captureFormat = format
         startPump(into: manager)
         sessionManager = manager
-        sessionFinalVersion = engineChoice.finalVersion
+        sessionChoice = engineChoice
         state = .listening
         startRefineLoop()
         return makeFeed(format: format)

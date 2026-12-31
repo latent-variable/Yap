@@ -1,7 +1,7 @@
 import AVFoundation
 import FluidAudio
 
-/// The batch model sometimes skips a whole phrase and says nothing about it: about
+/// The TDT batch models sometimes skip a whole phrase and say nothing about it: about
 /// one decode in 40 of those that start in mid-speech, as the final segment and a
 /// long dictation's later passes do (`--dictsweep`). A skipped phrase leaves a hole,
 /// speech in the recording with no words against it, so look for one and listen to
@@ -76,11 +76,12 @@ enum DictationHoles {
     }
 
     /// Decode, then listen again to any hole. `first` is the decode as it came.
-    static func transcribe(_ audio: AVAudioPCMBuffer, with asr: AsrManager) async throws
+    static func transcribe(_ audio: AVAudioPCMBuffer, with asr: BatchEar) async throws
         -> (text: String, timings: [TokenTiming], filled: Int, first: String) {
         let whole = try await decode(audio, with: asr)
         let text = whole.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let timings = whole.tokenTimings ?? []
+        guard asr.model.skipsPhrases else { return (text, timings, 0, text) }
         let dbs = SpeechGate.windowDBs(audio), rate = audio.format.sampleRate
         let win = max(Int(rate / 100), 1)
         var all = words(timings), filled = 0
@@ -116,9 +117,8 @@ enum DictationHoles {
         return filled == 0 ? (text, timings, 0, text) : (Self.text(all), inOrder(all.flatMap(\.tokens)), filled, text)
     }
 
-    private static func decode(_ b: AVAudioPCMBuffer, with asr: AsrManager) async throws -> ASRResult {
-        var state = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
-        return try await asr.transcribe(b, decoderState: &state, language: nil)
+    private static func decode(_ b: AVAudioPCMBuffer, with asr: BatchEar) async throws -> ASRResult {
+        try await asr.transcribe(b)
     }
 
     /// Times from two decodes can cross by a few hundredths; `DictationTail` needs

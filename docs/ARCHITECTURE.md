@@ -39,6 +39,7 @@ behind one int16-PCM contract.
 | **Dictation (ears)** | |
 | Microphone capture, streaming ASR, accurate batch transcription + rolling preview | `Dictation.swift` |
 | Dictation hotkey, floating HUD, transcript stitching + orchestration | `DictationController.swift` |
+| The accurate model behind the inserted text, one type for every family; word times corrected to one scale | `BatchEar.swift` |
 | Putting back a phrase the batch model skipped (speech with no words against it) | `DictationHoles.swift` |
 | Accurate stop-tail planning and overlap stitching (token timings, unique three-word seam) | `DictationTail.swift` |
 | Headless dictation probes (`--dictbench`, `--dictstop`, `--dictending`) | `DictationProbe.swift` |
