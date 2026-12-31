@@ -294,8 +294,7 @@ enum DictationMeasure {
         Task { @MainActor in
             do {
                 let chapters = Dictionary(grouping: try clips(in: dir), by: \.chapter).sorted { $0.key < $1.key }.map(\.value)
-                let asr = AsrManager(config: .default)
-                try await asr.loadModels(try await AsrModels.downloadAndLoad(version: .v2))
+                let asr = try await BatchEar.load(Dictation.EngineChoice.english.finalModel)
                 let jobs = kinds.filter { ["medium", "pauses", "quiet", "noisy"].contains($0.name) }
                     .flatMap { k in (0..<k.sessions).map { (k, $0) } }
                 for (n, (k, i)) in jobs.enumerated() where n % sh[1] == sh[0] {

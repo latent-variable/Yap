@@ -810,7 +810,7 @@ private struct ModelsTab: View {
                         }.buttonStyle(CapsuleButtonStyle())
                     }
                 }
-                Text("English uses Parakeet Flash (streaming) and Parakeet TDT v2 (final); Multilingual uses Nemotron (streaming) and Parakeet TDT v3 (final). The selected pair downloads at launch when Dictation is on, or when you request it here.")
+                Text("English uses Parakeet Flash (streaming) and Parakeet Unified (final); Multilingual uses Nemotron (streaming) and Parakeet TDT v3 (final). The selected pair downloads at launch when Dictation is on, or when you request it here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

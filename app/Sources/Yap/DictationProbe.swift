@@ -85,8 +85,7 @@ enum DictationProbe {
                 let d = Dictation()
                 await d.loadModelAwaiting(.english)
                 await d.awaitFinalModel()
-                let ref = AsrManager(config: .default)
-                try await ref.loadModels(try await AsrModels.downloadAndLoad(version: .v2))
+                let ref = try await BatchEar.load(Dictation.EngineChoice.english.finalModel)
                 print(String(format: "%@ — %.0fs of speech, then a pause, then stop", legacy ? "LEGACY (always final pass)" : "NEW",
                              min(seconds, Double(speech.frameLength) / speech.format.sampleRate)))
                 var failures = 0
@@ -116,8 +115,7 @@ enum DictationProbe {
                     let s0 = Date()
                     let text = await d.stopAndTranscribe() ?? ""
                     let stopMs = Date().timeIntervalSince(s0) * 1000
-                    var st = TdtDecoderState.make(decoderLayers: await ref.decoderLayerCount)
-                    let raw = try await ref.transcribe(audio, decoderState: &st, language: nil)
+                    let raw = try await ref.transcribe(audio)
                         .text.trimmingCharacters(in: .whitespacesAndNewlines)
                     let full = Prefs.shared.removeFillers ? Fillers.clean(raw) : raw   // as stop does
                     // Words are the contract. The batch model's punctuation shifts
@@ -140,9 +138,8 @@ enum DictationProbe {
                 // only the trailing silence differs? If so, a word difference at a
                 // given pause is the batch model, not the stop path.
                 func fullPass(_ pad: Double) async throws -> String {
-                    var st = TdtDecoderState.make(decoderLayers: await ref.decoderLayerCount)
                     let a = join(prefix(speech, seconds: seconds), silence(seconds: pad, format: speech.format))
-                    return try await ref.transcribe(a, decoderState: &st, language: nil).text
+                    return try await ref.transcribe(a).text
                 }
                 let one = try await fullPass(1), two = try await fullPass(2)
                 print("  full pass, 1s vs 2s trailing silence: \(words(one) == words(two) ? "same words" : "WORDS DIFFER")")
@@ -167,10 +164,8 @@ enum DictationProbe {
                 let d = Dictation()
                 await d.loadModelAwaiting(.english)
                 await d.awaitFinalModel()
-                let ref = AsrManager(config: .default)
-                try await ref.loadModels(try await AsrModels.downloadAndLoad(version: .v2))
-                var st = TdtDecoderState.make(decoderLayers: await ref.decoderLayerCount)
-                let full = try await ref.transcribe(audio, decoderState: &st, language: nil)
+                let ref = try await BatchEar.load(Dictation.EngineChoice.english.finalModel)
+                let full = try await ref.transcribe(audio)
                 guard let lastWord = full.tokenTimings?.last(where: {
                     $0.token.first?.isWhitespace == true && $0.token.contains(where: { $0.isLetter })
                 }) else { throw NSError(domain: "dictending", code: 1) }
@@ -230,19 +225,16 @@ enum DictationProbe {
         dispatchMain()
     }
 
-    static func runBench(path: String, version: AsrModelVersion) -> Never {
+    static func runBench(path: String, model: BatchEar.Model) -> Never {
         Task {
             do {
                 let audio = try loadMicLike(path)
                 let total = Double(audio.frameLength) / 48_000
-                print(String(format: "audio: %.1fs  model: %@", total, "\(version)"))
-                let models = try await AsrModels.downloadAndLoad(version: version)
-                let asr = AsrManager(config: .default)
-                try await asr.loadModels(models)
+                print(String(format: "audio: %.1fs  model: %@", total, model.rawValue))
+                let asr = try await BatchEar.load(model)
                 func pass(_ buf: AVAudioPCMBuffer) async throws -> (Double, String) {
-                    var st = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
                     let t = Date()
-                    let r = try await asr.transcribe(buf, decoderState: &st, language: nil)
+                    let r = try await asr.transcribe(buf)
                     return (Date().timeIntervalSince(t), r.text)
                 }
                 _ = try await pass(prefix(audio, seconds: 5))   // warm-up

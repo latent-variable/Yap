@@ -9,7 +9,7 @@ import Foundation
 /// estimate they were.
 actor WordEar {
     static let shared = WordEar()
-    private var loading: Task<AsrManager?, Error>?
+    private var loading: Task<BatchEar?, Error>?
     private var idle: Task<Void, Never>?
     /// Holding the model costs memory, so it goes when nothing has been read for a while.
     private static let keepSeconds: UInt64 = 300
@@ -30,8 +30,7 @@ actor WordEar {
     private func heard(_ samples: [Float]) async -> [Heard]? {
         do {
             guard let asr = try await model() else { return nil }
-            var state = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
-            let result = try await asr.transcribe(Self.to16k(samples), decoderState: &state, language: nil)
+            let result = try await asr.transcribe(Self.to16k(samples))
             var out: [Heard] = []
             for t in result.tokenTimings ?? [] {
                 let piece = t.token.replacingOccurrences(of: "▁", with: " ")
@@ -45,7 +44,7 @@ actor WordEar {
         }
     }
 
-    private func model() async throws -> AsrManager? {
+    private func model() async throws -> BatchEar? {
         idle?.cancel()
         idle = Task { [weak self] in
             guard (try? await Task.sleep(nanoseconds: Self.keepSeconds * 1_000_000_000)) != nil else { return }
@@ -64,15 +63,10 @@ actor WordEar {
         }
     }
 
-    private static func load() async throws -> AsrManager? {
-        for version in [AsrModelVersion.v2, .v3] {
-            let folder = AsrModels.defaultCacheDirectory(for: version)
-            guard AsrModels.modelsExist(at: folder, version: version) else { continue }
-            let manager = AsrManager(config: .default)
-            try await manager.loadModels(try await AsrModels.load(from: folder, version: version))
-            return manager
-        }
-        return nil
+    private static func load() async throws -> BatchEar? {
+        // The older models first: they time words more evenly, and only times are used here.
+        guard let model = [BatchEar.Model.v2, .v3, .unified].first(where: \.onDisk) else { return nil }
+        return try await BatchEar.load(model, download: false)
     }
 
     private func drop() { loading = nil }

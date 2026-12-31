@@ -38,7 +38,7 @@ sends your audio, your text, or anything that identifies you.
   Settings ▸ General to stop this.
 - **Dictation models.** With Dictation on (the default), Yap loads the selected
   model pair at launch and downloads any missing files. English uses Parakeet
-  Flash for streaming and Parakeet TDT v2 for the final pass; multilingual uses
+  Flash for streaming and Parakeet Unified (~600 MB) for the final pass; multilingual uses
   Nemotron and Parakeet TDT v3. They are cached in
   `~/Library/Application Support/FluidAudio/Models`. If you delete them in
   Settings ▸ Models, they download again at the next launch. Turn off
@@ -99,7 +99,7 @@ actually does with it is narrow and visible in
 Press ⌘⇧D to start dictation. Capture begins once the model is ready and
 microphone permission is granted. Press again to stop; Yap allows a 0.6-second
 finishing window to catch the last word and mic buffers.
-The HUD stays red and says “Finishing…” during that window. The mic then closes
+The HUD stays open and says “Finishing…” during that window. The mic then closes
 before the final transcript is inserted. Audio is processed by a local Parakeet
 or Nemotron model on the Apple Neural Engine; it is
 **never written to disk and never leaves the machine**. There is no sidecar,
