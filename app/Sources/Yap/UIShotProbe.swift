@@ -69,6 +69,12 @@ enum UIShotProbe {
                 if await shoot(DictationHUD(controller: .shared).padding(20).background(ground), width: 500, height: nil,
                                look: look, to: out.appending(path: "hud-\(suffix).png")) { written += 1 }
                 ears.pose(.idle)
+                // The menu-bar icon at its real size: rest, reading, paused.
+                let icons = HStack(spacing: 14) {
+                    ForEach(Array(MenuBarIcon.Look.allCases.enumerated()), id: \.offset) { Image(nsImage: MenuBarIcon.image($0.element)) }
+                }
+                if await shoot(icons.foregroundStyle(.primary).padding(6).background(ground), width: 110, height: nil,
+                               look: look, to: out.appending(path: "menubar-\(suffix).png")) { written += 1 }
                 let notice = NoticeView(title: "Same text as last read")
                     .padding(20).background(Color(nsColor: .windowBackgroundColor))
                 if await shoot(notice, width: 380, height: nil, look: look,

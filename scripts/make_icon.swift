@@ -41,7 +41,7 @@ func render(_ px: Int) -> Data {
     cg.restoreGState()
 
     // Small sizes get a larger mark, so the bars stay apart in a Finder list.
-    let side = rect.width * (px <= 32 ? 0.68 : 0.56)
+    let side = rect.width * (px <= 32 ? 0.68 : 0.66)
     let x0 = rect.midX - side / 2, y1 = rect.midY + side / 2
     let step = (1 - barWidth) / CGFloat(bars.count - 1)
     ink.setFill()
