@@ -179,18 +179,9 @@ details: `docs/agent/releases.md`.
 
 ## Acceleration (measured, not assumed)
 
-Provider is selectable: `auto` | `cpu` | `coreml` (Settings ▸ Diagnostics ▸
-Run Kokoro on, or `YAP_PROVIDER` (`PARLEY_PROVIDER` is the legacy alias) →
-`server.py --provider`). `/health`
-reports `active_providers` / `available_providers`.
-
-`auto` resolves to **CPU on purpose.** Kokoro is 82M params; benchmarked on
-Apple Silicon the CoreML EP (GPU/ANE) is ~even-to-slightly-slower than the
-vectorized CPU EP because most ops fall back to CPU and CoreML adds conversion
-overhead (CPU ~1.92s vs CoreML ~1.96s for a one-chunk synth). CPU is the right
-"accelerator" here. CoreML stays available as a toggle; CPU is always appended
-as the implicit fallback so a CoreML session failure never hard-fails. If you
-"enable the GPU," benchmark first — don't assume it's faster.
+Both voices run on the **CPU on purpose**, and there is no setting for it: Core ML ran
+Kokoro slower. Numbers, and how to measure again: `docs/agent/engines.md`, *Which chip*.
+If you "enable the GPU", benchmark first.
 
 ## Capture (the reliability gotcha)
 

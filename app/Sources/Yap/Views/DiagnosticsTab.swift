@@ -14,7 +14,6 @@ struct DiagnosticsTab: View {
     @State private var typing: ComputeCheck.Share?
     @State private var checking = false
     @State private var checkMissed = false
-    @State private var restarting = false
 
     var body: some View {
         Form {
@@ -33,31 +32,11 @@ struct DiagnosticsTab: View {
             Section("Voice") {
                 row("Kokoro", job("kokoro"), kokoroDevice, voice(kokoro))
                 row("Pocket", job("pocket"), "CPU", voice(pocket))
-                Picker("Run Kokoro on", selection: $prefs.providerMode) {
-                    Text("Automatic (CPU)").tag("auto")
-                    Text("CPU").tag("cpu")
-                    Text("Core ML (GPU / Neural Engine)").tag("coreml")
-                }
-                if restarting || needsRestart {
-                    HStack {
-                        Text("Takes effect after the voice engine restarts.").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        if restarting { ProgressView().controlSize(.small) }
-                        // restart() (not stop() + start()): stop() only sends SIGTERM, so the
-                        // old backend is still answering /health when start() runs, gets
-                        // reused as-is — the new provider never applied — and then exits,
-                        // leaving port 8766 dead. restart() awaits stopAndWait() first.
-                        Button("Restart now") {
-                            restarting = true
-                            Task { await state.backend.restart(); await refresh(); restarting = false }
-                        }.disabled(restarting)
-                    }
-                }
-                Text("Kokoro is small, so the CPU is as fast as Core ML or faster. Pocket only runs on the CPU.")
+                Text("Nothing to set here. Kokoro was slower when we tried the other chips, and Pocket is built for the CPU.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Checks") {
-                status("Voice engine", health == nil ? "Not answering" : "Running", ok: health != nil)
+                status("Voice engine", state.backend.restarting ? "Restarting" : health == nil ? "Not answering" : "Running", ok: health != nil)
                 if let e = state.backend.lastError { Text(e).font(.caption).foregroundStyle(.red) }
                 status("Accessibility", axTrusted ? "Allowed" : "Not allowed", ok: axTrusted)
                 LabeledContent("Last text read from", value: state.lastMethod.rawValue)
@@ -77,9 +56,9 @@ struct DiagnosticsTab: View {
 
     private enum Readiness: String {
         case ready = "Ready", loading = "Loading…", later = "Loads when needed"
-        case missing = "Not installed", off = "Off", unknown = "No answer"
+        case missing = "Not installed", off = "Off", unknown = "No answer", restarting = "Restarting…"
         var color: Color {
-            switch self { case .ready: .green; case .loading: .orange; default: .secondary }
+            switch self { case .ready: .green; case .loading, .restarting: .orange; default: .secondary }
         }
     }
 
@@ -109,6 +88,7 @@ struct DiagnosticsTab: View {
     }
 
     private func voice(_ e: BackendClient.EngineInfo?) -> Readiness {
+        if state.backend.restarting { return .restarting }
         guard let e else { return .unknown }
         return !e.installed ? .missing : e.loaded ? .ready : .later
     }
@@ -120,11 +100,6 @@ struct DiagnosticsTab: View {
     private var kokoroDevice: String {
         let core = health?.active_providers?.first?.hasPrefix("CoreML") ?? false
         return core ? "Core ML + CPU" : "CPU"
-    }
-
-    private var needsRestart: Bool {
-        guard let running = health?.provider_mode else { return false }
-        return running != prefs.providerMode
     }
 
     // MARK: work

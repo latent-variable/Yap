@@ -106,7 +106,6 @@ final class Prefs: ObservableObject {
     // Master mute: silence every audible cue (read-fail, HD buffer, dictation
     // start/stop) in one switch, regardless of the individual chime toggles.
     @Published var muteAllSounds: Bool { didSet { d.set(muteAllSounds, forKey: "muteAllSounds") } }
-    @Published var providerMode: String { didSet { d.set(providerMode, forKey: "providerMode") } }  // auto|cpu|coreml
     @Published var launchAtLogin: Bool { didSet { d.set(launchAtLogin, forKey: "launchAtLogin") } }
     @Published var customRules: [CleanRule] { didSet { saveRules() } }
     @Published var hotKey: HotKeyCombo { didSet { saveHotKey() } }
@@ -175,7 +174,6 @@ final class Prefs: ObservableObject {
         voiceEnabled = d.object(forKey: "voiceEnabled") as? Bool ?? true
         dictationEnabled = d.object(forKey: "dictationEnabled") as? Bool ?? true
         muteAllSounds = d.object(forKey: "muteAllSounds") as? Bool ?? false
-        providerMode = d.string(forKey: "providerMode") ?? "auto"
         dictationEngine = d.string(forKey: "dictationEngine") ?? "english"
         dictationChime = d.object(forKey: "dictationChime") as? Bool ?? true
         removeFillers = d.object(forKey: "removeFillers") as? Bool ?? true

@@ -14,6 +14,11 @@ final class BackendManager: NSObject, ObservableObject {
     private var process: Process?
     /// PID of an orphaned Yap backend we've adopted (we have no Process handle
     /// to it — it outlived its spawner — so we manage it by PID/signal instead).
+    /// What runs Kokoro. Not a setting: Core ML was slower on every text (`docs/agent/engines.md`,
+    /// *Which chip*). `YAP_PROVIDER=coreml` measures it again.
+    var provider = ProcessInfo.processInfo.environment["YAP_PROVIDER"] ?? "auto"
+    private var stopping = false
+    @Published private(set) var restarting = false
     private var adoptedPID: pid_t?
     let client: BackendClient
     /// Injectable so a probe (`--providertest`) can drive a real backend on a
@@ -211,7 +216,7 @@ final class BackendManager: NSObject, ObservableObject {
         var env = ProcessInfo.processInfo.environment
         env["YAP_MODELS_DIR"] = modelsDir.path
         env["YAP_PORT"] = String(port)
-        env["YAP_PROVIDER"] = Prefs.shared.providerMode
+        env["YAP_PROVIDER"] = provider
         // Hand the spawned backend the same token file we read, so it requires
         // our shared secret on every request (blocks website CSRF + impostors).
         env["YAP_AUTH_TOKEN_FILE"] = BackendAuth.tokenFileURL.path
@@ -226,7 +231,7 @@ final class BackendManager: NSObject, ObservableObject {
             let server = root.appending(path: "backend/server.py")
             p.executableURL = py
             p.arguments = [server.path, "--port", String(port),
-                           "--models-dir", modelsDir.path, "--provider", Prefs.shared.providerMode]
+                           "--models-dir", modelsDir.path, "--provider", provider]
             // Drop inherited vars that would pull in the user's Python so the
             // relocatable runtime self-locates — THEN set PYTHONPATH to just
             // hd-packages (when present). Order matters: a prior bug cleared this
@@ -273,7 +278,7 @@ final class BackendManager: NSObject, ObservableObject {
                 self.process = nil
                 self.ownsProcess = false
                 self.ready = false
-                if self.lastError == nil { self.lastError = "Backend exited unexpectedly." }
+                self.noteExit()
             }
         }
         do { try p.run(); process = p; ownsProcess = true }
@@ -281,6 +286,12 @@ final class BackendManager: NSObject, ObservableObject {
         // The child dup'd the log fd at run(); close the parent's copy so we
         // don't leak a descriptor on every launch.
         try? fh?.close()
+    }
+
+    /// Say the engine died, unless Yap is the one stopping it: the child's exit reaches
+    /// the main actor while `stopAndWait` is still waiting for it.
+    private func noteExit() {
+        if !stopping, lastError == nil { lastError = "Backend exited unexpectedly." }
     }
 
     /// Drop an exited child before health checks or launch guards can mistake its
@@ -295,7 +306,7 @@ final class BackendManager: NSObject, ObservableObject {
         }
         ownsProcess = false
         ready = false
-        if lastError == nil { lastError = "Backend exited unexpectedly." }
+        noteExit()
     }
 
     private func waitForHealth() async {
@@ -303,7 +314,7 @@ final class BackendManager: NSObject, ObservableObject {
             // If we own the process and it has already exited, it crashed on
             // startup — fail fast instead of polling /health for 60s.
             if let p = process, !p.isRunning {
-                if lastError == nil { lastError = "Backend exited unexpectedly." }
+                noteExit()
                 return
             }
             if let h = await client.health() {
@@ -393,6 +404,8 @@ final class BackendManager: NSObject, ObservableObject {
     /// are released before a caller deletes model files. (stop() returns before
     /// the process has actually exited — a fixed sleep would race the unlink.)
     func stopAndWait() async {
+        stopping = true
+        defer { stopping = false }
         let deadline = Date().addingTimeInterval(5)
         if let p = process {
             p.terminate()
@@ -423,6 +436,8 @@ final class BackendManager: NSObject, ObservableObject {
 
     /// Restart the backend (e.g. after installing HD deps, to load the new env).
     func restart() async {
+        restarting = true
+        defer { restarting = false }
         // stopAndWait (not stop + fixed sleep): wait for the old process to
         // actually exit and release port 8766 before relaunching, else the new
         // backend can fail to bind.
