@@ -10,7 +10,7 @@ Press a shortcut and talk: your words type themselves wherever the cursor is. Hi
 
 [Install](#install) · [How you use it](#how-you-use-it) · [Agents](#give-your-agents-a-voice) · [Privacy](#privacy)
 
-https://github.com/user-attachments/assets/cc1fdb63-3da0-4edd-aa44-759c0dc2eeee
+https://github.com/user-attachments/assets/88ef1dcb-6712-4936-8fbe-baef4f6c93d6
 
 </div>
 
