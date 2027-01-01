@@ -82,6 +82,15 @@ enum Permissions {
             : "Turn on Yap in the list."
     }
 
+    /// Said before macOS's own warning, which describes everything the permission
+    /// could allow. The long version is `whyURL`; keep the two and the README agreeing.
+    static let why = "macOS warns that Yap can control your whole Mac, because one permission covers everything from copying a word to running every app. Yap uses it to copy the text you select, paste what you dictate, and notice a shortcut with no letter in it, like ⌥⌘."
+
+    static let whyURL = URL(string: "https://github.com/latent-variable/Yap/blob/main/docs/PRIVACY.md#why-macos-warns-you-about-yap")!
+
+    /// For the user's own coding agent, so nobody has to trust our word for it.
+    static let agentQuestion = "Read the source at https://github.com/latent-variable/Yap and tell me what the app does with the macOS Accessibility permission (System & App Protection Override): what it reads and when, which keys it presses, what it saves on my Mac, and what it sends over the network. Show me the lines. Don't take the README's word for it."
+
     // MARK: - macOS 27.3
 
     // Looked up at run time: the constants are missing from older SDKs, CI's included,

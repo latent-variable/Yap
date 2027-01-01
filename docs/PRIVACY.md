@@ -71,20 +71,41 @@ outbound connections. Check with Little Snitch or `nettop`.
 Yap has two jobs: read the text you select aloud, and type back what you say.
 Each needs exactly one grant, and you can use either half without the other.
 
+### Why macOS warns you about Yap
+
+From 27.3, macOS says Yap can "control your entire Mac and all apps". The warning is
+accurate about the permission: an app that has it could do a great deal. macOS offers
+no smaller permission for copying a selection or pasting into another app, so a tool
+that does either has to ask for this one. What Yap does with it is the numbered list below.
+
+You don't have to trust that. Paste this into your coding agent:
+
+```text
+Read the source at https://github.com/latent-variable/Yap and tell me what the app does with the macOS Accessibility permission (System & App Protection Override): what it reads and when, which keys it presses, what it saves on my Mac, and what it sends over the network. Show me the lines. Don't take the README's word for it.
+```
+
+Ways to give Yap less:
+
+- **Only some apps.** Pick **Choose Apps** when you allow Yap.
+- **Nothing at all.** See [the no-permission option](#the-no-permission-option).
+
+The menu bar icon is Apple's, and Yap cannot hide it. In System Settings ▸ Privacy &
+Security ▸ System & App Protection Override, click the ⓘ beside Yap and turn off
+**Live Activity**: the blue icon becomes a small plain one. Apple has no switch that
+removes it.
+
 ### Accessibility (reading a selection, and typing a transcript back)
 
 Apple renamed this permission. Up to macOS 26 it is **Accessibility**, in 27.0 it is
 **Device Control and Data Access**, and from 27.3 it is **System & App Protection
 Override**. It is the same grant, and one you gave before an update carries over.
-The warning in 27.3 describes everything the permission could allow an app to do.
-What Yap does with it is the list below.
 
 macOS 27.3 can also limit Yap to apps you choose (**Choose Apps**). Yap then reads
 and pastes only there. In any other app it copies your dictation and tells you to
 press ⌘V. The icon macOS shows in the menu bar means Yap just read or pasted in the
 app it names.
 
-macOS protects three capabilities behind it:
+Yap uses it for four things:
 
 1. **Reading the selected text of another app.** macOS only lets a *trusted*
    process query another app's UI via the Accessibility API (`AXUIElement` →
@@ -99,6 +120,11 @@ macOS protects three capabilities behind it:
    finished text on the pasteboard, posts a synthetic ⌘V, then **restores your
    previous clipboard**: the same mechanism and the same restore as the copy
    path ([`TextInsert.swift`](../app/Sources/Yap/TextInsert.swift)).
+
+4. **Noticing a shortcut with no letter in it.** A shortcut like ⌥⌘ can't be registered
+   with macOS the way ⌘⇧R can, so while you use one Yap watches ⌘, ⌥, ⌃ and ⇧ going up
+   and down. It asks macOS for those keys only, never for letters or numbers
+   ([`HotKey.swift`](../app/Sources/Yap/HotKey.swift), `installChordMonitorOnce`).
 
 These are the *only* reasons. The grant is broad on paper ("control your
 computer") because that's the single switch macOS offers — but what Yap
@@ -139,8 +165,8 @@ switched off, which removes the socket.
 
 ## What Yap does NOT do
 
-- No keylogging. It reads a selection only when you press the shortcut — it does
-  not observe what you type.
+- No keylogging. It reads a selection only when you ask it to, and it does not observe
+  what you type. With a shortcut like ⌥⌘ it sees those modifier keys and nothing else.
 - No always-on listening. The mic records only during a dictation session,
   including the 0.6-second finishing window after you press stop. A program using
   the [agent API](AGENT-API.md) starts the same session, with the same HUD, and

@@ -306,10 +306,20 @@ private struct PermissionsTab: View {
             } header: {
                 Text("Reading your selection")
             }
-            Section("Why Yap asks") {
-                Label("No keylogging, no screen reading, nothing sent anywhere. Yap reads only the text you select and trigger, and hears only while you dictate. All local, all open source.",
-                      systemImage: "lock.shield")
+            Section("Why macOS warns you about Yap") {
+                Label(Permissions.why, systemImage: "lock.shield")
                     .font(.caption).foregroundStyle(.secondary)
+                Text("It does not record what you type or look at your screen. Your text and your voice never leave this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Read the full explanation") {
+                    Button("Open") { NSWorkspace.shared.open(Permissions.whyURL) }
+                }
+                LabeledContent {
+                    CopyButton(text: Permissions.agentQuestion)
+                } label: {
+                    Text("Or have your coding agent check")
+                    Text("Copies a question to paste into Claude Code, Codex or Cursor.")
+                }
             }
             Section("Last capture") {
                 LabeledContent("Method", value: state.lastMethod.rawValue)
