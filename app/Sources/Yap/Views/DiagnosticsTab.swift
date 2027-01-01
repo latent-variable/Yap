@@ -22,12 +22,12 @@ struct DiagnosticsTab: View {
                 row(dictation.typingModel.name, "Types your text", typing?.label ?? "Neural Engine",
                     ears(ready: dictation.typingReady))
                 row(dictation.engineChoice.liveModelName, "Shows words as you talk", live?.label ?? "Neural Engine",
-                    ears(ready: dictation.modelReady))
+                    ears(ready: dictation.liveReady))
                 HStack {
                     Text(checkNote).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if checking { ProgressView().controlSize(.small) }
-                    Button("Check this Mac") { check() }.disabled(checking || !dictation.modelReady || dictation.isListening)
+                    Button("Check this Mac") { check() }.disabled(checking || !dictation.liveReady || !dictation.typingReady || dictation.isListening)
                 }
             }
             Section("Voice") {
