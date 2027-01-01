@@ -180,7 +180,7 @@ details: `docs/agent/releases.md`.
 ## Acceleration (measured, not assumed)
 
 Provider is selectable: `auto` | `cpu` | `coreml` (Settings ▸ Diagnostics ▸
-Acceleration, or `YAP_PROVIDER` (`PARLEY_PROVIDER` is the legacy alias) →
+Run Kokoro on, or `YAP_PROVIDER` (`PARLEY_PROVIDER` is the legacy alias) →
 `server.py --provider`). `/health`
 reports `active_providers` / `available_providers`.
 

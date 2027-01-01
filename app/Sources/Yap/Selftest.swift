@@ -474,6 +474,15 @@ enum Selftest {
         checkBool("error is writable",
                   Dictation.loadMayWriteState(starting: false, state: .error("x")), true)
 
+        // Diagnostics says which chip runs a model, by share of the work.
+        checkBool("the chip named is the one doing most of the work",
+                  ComputeCheck.mainDevice(["CPU": 0.1, "Neural Engine": 99.9]) == .init(device: "Neural Engine", percent: 99), true)
+        checkBool("a model still loading after a language switch is not ready",
+                  Dictation.liveReady(modelReady: true, loaded: .english, chosen: .multilingual), false)
+        checkBool("the chosen live model is ready once loaded",
+                  Dictation.liveReady(modelReady: true, loaded: .english, chosen: .english), true)
+        checkBool("no plan names no chip", ComputeCheck.mainDevice([:]) == nil, true)
+
         // The live model for other languages was an English-only one, so the preview was noise.
         checkBool("multilingual live words come from a multilingual model",
                   Dictation.EngineChoice.multilingual.makeLiveModel() is StreamingUnifiedAsrManager, true)

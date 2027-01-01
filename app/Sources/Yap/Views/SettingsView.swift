@@ -37,7 +37,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .history:     return "Everything you've read and dictated, kept on this Mac."
         case .agents:      return "Teach your AI agents to talk to you."
         case .models:      return "Download, check and delete each local model."
-        case .diagnostics: return "Backend health, acceleration and capture checks."
+        case .diagnostics: return "Every model Yap runs, and which part of your Mac runs it."
         }
     }
 
@@ -857,63 +857,5 @@ private struct ModelsTab: View {
     private var parakeetStatus: String {
         if dictation.modelReady { return "Loaded" }
         return parakeetPresent ? "Downloaded" : "Not downloaded"
-    }
-}
-
-// MARK: - Diagnostics
-
-private struct DiagnosticsTab: View {
-    @EnvironmentObject var state: AppState
-    @EnvironmentObject var prefs: Prefs
-    @State private var health = "checking…"
-    @State private var activeProvider = "—"
-    @State private var availableProviders = "—"
-    var body: some View {
-        Form {
-            Section("Backend") {
-                LabeledContent("Ready", value: state.backend.ready ? "yes" : "no")
-                LabeledContent("Health", value: health)
-                if let e = state.backend.lastError { Text(e).font(.caption).foregroundStyle(.red) }
-                Button("Recheck") { Task { await refresh() } }
-                Button("Open backend log") {
-                    NSWorkspace.shared.open(FileManager.default.temporaryDirectory
-                        .appending(path: "yap_backend.log"))
-                }
-            }
-            Section("Acceleration") {
-                Picker("Compute", selection: $prefs.providerMode) {
-                    Text("Auto (CPU — fastest for Kokoro)").tag("auto")
-                    Text("CPU").tag("cpu")
-                    Text("CoreML (GPU / Neural Engine)").tag("coreml")
-                }
-                LabeledContent("Active", value: activeProvider)
-                LabeledContent("Available", value: availableProviders)
-                Text("Kokoro is small (82M); the vectorized CPU path benchmarks as fast as or faster than CoreML. Changing this restarts the engine.")
-                    .font(.caption).foregroundStyle(.secondary)
-                // restart() (not stop() + start()): stop() only sends SIGTERM, so the
-                // old backend is still answering /health when start() runs, gets
-                // reused as-is — the new provider never applied — and then exits,
-                // leaving port 8766 dead. restart() awaits stopAndWait() first.
-                Button("Apply & restart engine") {
-                    Task { await state.backend.restart(); await refresh() }
-                }
-            }
-            Section("Capture") {
-                LabeledContent("Accessibility trusted", value: Permissions.axTrusted ? "yes" : "no")
-                LabeledContent("Last method", value: state.lastMethod.rawValue)
-            }
-        }
-        .formStyle(.grouped)
-        .task { await refresh() }
-    }
-    private func refresh() async {
-        if let h = await state.backend.client.health() {
-            health = "\(h.status) · model \(h.model_loaded ? "loaded" : "off") · \(h.sample_rate) Hz"
-            activeProvider = (h.active_providers?.first ?? "unknown")
-                .replacingOccurrences(of: "ExecutionProvider", with: "")
-            availableProviders = (h.available_providers ?? [])
-                .map { $0.replacingOccurrences(of: "ExecutionProvider", with: "") }
-                .joined(separator: ", ")
-        } else { health = "unreachable" }
     }
 }

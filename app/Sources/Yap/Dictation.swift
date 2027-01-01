@@ -30,10 +30,11 @@ final class Dictation: ObservableObject {
             switch self {
             case .english: StreamingModelVariant.parakeetEou160ms.createManager()
             case .multilingual:
-                StreamingUnifiedAsrManager(config: UnifiedConfig(
-                    leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.auto)))
+                StreamingUnifiedAsrManager(config: Self.multilingualLive)
             }
         }
+        static let multilingualLive = UnifiedConfig(
+            leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.auto))
         var liveModelName: String { self == .english ? "Parakeet Flash" : "Nemotron Unified" }
 
         /// What the multilingual pair understands, by name.
@@ -128,6 +129,14 @@ final class Dictation: ObservableObject {
     private var captureFormat: AVAudioFormat?
     @Published private var finalASR: BatchEar?
     private var finalLoadedFor: EngineChoice?
+    private var liveLoadedFor: EngineChoice?
+    /// Is the live model of the language now chosen loaded? `modelReady` stays true through
+    /// a switch, for the model that is still in place.
+    var liveReady: Bool { Self.liveReady(modelReady: modelReady, loaded: liveLoadedFor, chosen: engineChoice) }
+    nonisolated static func liveReady(modelReady: Bool, loaded: EngineChoice?, chosen: EngineChoice) -> Bool {
+        modelReady && loaded == chosen
+    }
+    var typingReady: Bool { finalASR != nil && finalLoadedFor == engineChoice }
     /// The model that writes the inserted text: the one loaded, which can be the older
     /// one while an update downloads, else the one this language will load.
     var typingModel: BatchEar.Model {
@@ -260,6 +269,7 @@ final class Dictation: ObservableObject {
             // re-install a manager for files that were just deleted.
             guard !Task.isCancelled, engineChoice == choice else { return }
             manager = mgr
+            liveLoadedFor = choice   // before the published one, so views read the pair
             modelReady = true
             // Swapping the slot mid-session is harmless — the session holds its
             // own instance in `sessionManager` — but the state must not move.
