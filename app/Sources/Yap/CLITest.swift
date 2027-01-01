@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Darwin
 
@@ -268,8 +269,8 @@ extension CLITest {
 }
 
 extension CLITest {
-    /// `Yap --providertest [port]` — does Settings ▸ Diagnostics ▸ "Apply &
-    /// restart engine" actually apply the provider you picked, and leave the
+    /// `Yap --providertest [port]` — does a
+    /// restart relaunch with the new provider, show no error, and leave the
     /// engine up?
     ///
     /// The failure this guards is half-silent. The button used to run
@@ -294,26 +295,22 @@ extension CLITest {
     /// is proof, a single pass is not absolution.
     static func runProviderRestart(port: Int, legacy: Bool) -> Never {
         Task { @MainActor in
-            let prefs = Prefs.shared
             let mgr = BackendManager(port: port)
-            let original = prefs.providerMode
 
-            /// Single exit: the probe mutates a real user preference to drive the
-            /// spawn, so every path restores it and kills the backend it started.
+            /// Single exit: every path kills the backend the probe started.
             ///
             /// `stopAndWait`, not `stop`: SIGTERM without waiting leaves the dying
             /// backend holding the port, and the next run of this probe then trips
             /// over it and reports a failure the product did not cause. Which is
             /// the same mistake the bug under test was made of.
             @MainActor func finish(_ message: String, _ code: Int32) async -> Never {
-                prefs.providerMode = original
                 await mgr.stopAndWait()
                 print(message)
                 exit(code)
             }
 
             print("── provider restart probe  port=\(port)  sequence=\(legacy ? "legacy stop()+start()" : "restart()")")
-            prefs.providerMode = "cpu"
+            mgr.provider = "cpu"
             await mgr.start()
             guard let baseline = await mgr.client.health()?.provider_mode else {
                 await finish("   ✗ backend never came up on \(port) — cannot probe", 1)
@@ -324,12 +321,19 @@ extension CLITest {
                 await finish("   · backend was not launched by this probe — skipping", 0)
             }
 
-            // The button's path, verbatim.
-            prefs.providerMode = "coreml"
+            // What installing Pocket does: a restart that must pick up the new launch.
+            mgr.provider = "coreml"
             if legacy {
                 mgr.stop(); mgr.ready = false; await mgr.start()
             } else {
+                var errors: [String] = []
+                let watch = mgr.$lastError.sink { if let e = $0 { errors.append(e) } }
                 await mgr.restart()
+                watch.cancel()
+                guard errors.isEmpty else {
+                    await finish("   ✗ a restart we asked for was reported as: \(errors)\n\n1 FAILURE(S)", 1)
+                }
+                print("   ✓ no error shown during the restart")
             }
 
             switch await mgr.client.health()?.provider_mode {

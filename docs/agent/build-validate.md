@@ -17,7 +17,7 @@ cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap"
 "$(swift build --show-bin-path)/Yap" --backpressure ../README.md
 # Does a read survive to its LAST word? (runs in realtime — 1500 chars ≈ 2 min)
 "$(swift build --show-bin-path)/Yap" --tailtest ../README.md 1500 [port]
-# Does Diagnostics ▸ "Restart now" apply the provider AND leave the engine up?
+# Does a restart relaunch with the new provider, show no error AND leave the engine up?
 # Runs on port 8767 so it never evicts a running Yap's backend. --legacy runs the
 # pre-fix stop()+start() sequence, i.e. the control that must fail.
 "$(swift build --show-bin-path)/Yap" --providertest [port] [--legacy]

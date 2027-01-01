@@ -179,18 +179,12 @@ details: `docs/agent/releases.md`.
 
 ## Acceleration (measured, not assumed)
 
-Provider is selectable: `auto` | `cpu` | `coreml` (Settings ▸ Diagnostics ▸
-Run Kokoro on, or `YAP_PROVIDER` (`PARLEY_PROVIDER` is the legacy alias) →
-`server.py --provider`). `/health`
-reports `active_providers` / `available_providers`.
-
-`auto` resolves to **CPU on purpose.** Kokoro is 82M params; benchmarked on
-Apple Silicon the CoreML EP (GPU/ANE) is ~even-to-slightly-slower than the
-vectorized CPU EP because most ops fall back to CPU and CoreML adds conversion
-overhead (CPU ~1.92s vs CoreML ~1.96s for a one-chunk synth). CPU is the right
-"accelerator" here. CoreML stays available as a toggle; CPU is always appended
-as the implicit fallback so a CoreML session failure never hard-fails. If you
-"enable the GPU," benchmark first — don't assume it's faster.
+Kokoro runs on the **CPU on purpose**, and there is no setting for it. Core ML takes
+only 1,038 of its 2,256 operations and hands the rest back to the CPU. On an M5 Max
+(2026-12-31, medians of 8) it was 4 to 27% slower on three texts and loaded in 4.2 s
+against 0.9 s. To measure again: `YAP_PROVIDER=coreml` (or `PARLEY_PROVIDER`) →
+`server.py --provider`; `/health` reports `active_providers`. CPU is always the fallback.
+Pocket runs on the CPU too: `docs/agent/engines.md`, *Pocket on the Neural Engine*.
 
 ## Capture (the reliability gotcha)
 
