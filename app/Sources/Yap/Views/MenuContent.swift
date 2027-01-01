@@ -296,13 +296,17 @@ struct MenuContent: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Yap needs permission to read selected text", systemImage: "lock.shield")
                 .font(.caption.bold()).foregroundStyle(.orange)
-            Text("In Settings: \(Permissions.steps) Or use the clipboard: copy first, then press the shortcut. That needs no permission.")
+            Text("macOS will warn that Yap can control your whole Mac. Yap uses this only to copy what you select, paste what you dictate and notice your shortcut, all on this Mac.")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("In Settings: \(Permissions.steps) Or use the clipboard: copy first, then press the shortcut. That needs no permission if your shortcut has a letter in it.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Open Settings") { Permissions.requestAX(); Permissions.openAXSettings() }
                     .controlSize(.small).buttonStyle(.borderedProminent).tint(.orange)
                 Button("Use Clipboard") { prefs.readSource = .clipboard }
                     .controlSize(.small)
+                Button("Why?") { NSWorkspace.shared.open(Permissions.whyURL) }
+                    .controlSize(.small).help("Why macOS warns you about Yap")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
