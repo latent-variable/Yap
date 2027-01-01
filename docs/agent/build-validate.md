@@ -41,6 +41,9 @@ CFFIXED_USER_HOME=$(mktemp -d) "$(swift build --show-bin-path)/Yap" --firstrun
 # doing: run it only when the change touches the menu or a Settings pane, never
 # to look at one small view (Lino, 2026-10-23).
 "$(swift build --show-bin-path)/Yap" --uishot /tmp/yap-ui
+# For the README screenshot (docs/yap-ui.png): the Settings panes at double size,
+# then `python3 scripts/make_readme_art.py /tmp/yap-ui` from the repository root.
+"$(swift build --show-bin-path)/Yap" --uishot /tmp/yap-ui --2x --only settings-voice-pocket,menu-ears,hud
 # The rest runs from the repository root.
 cd ..
 # Can the dictation HUD be dragged, including while the transcript grows, and

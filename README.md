@@ -1,18 +1,16 @@
 <div align="center">
 
-<img src="docs/yap-icon.png" width="128" alt="Yap app icon: a waveform whose bars spell a Y, black on highlighter yellow">
+<img src="docs/yap-hero.svg" width="100%" alt="A person tells a robot: Fix the login bug and test it. The words are typed as they speak. The robot answers aloud: Done. All the tests pass. Between them, the sound wave settles into Yap's Y.">
 
-# Yap
+<h1><img src="docs/yap-icon.png" width="44" align="absmiddle" alt=""> Yap</h1>
 
 **Talk to your Mac. It talks back.**
 
 Press a shortcut and talk: your words type themselves wherever the cursor is. Highlight anything and hear it read aloud in a natural voice. Give your AI agents the same voice and ears. All of it runs on your Mac, free and open source.
 
-<img src="docs/yap-how.svg" width="640" alt="Ears: talk and Yap types it. Voice: highlight text and Yap reads it aloud.">
-
 [Install](#install) · [How you use it](#how-you-use-it) · [Agents](#give-your-agents-a-voice) · [Privacy](#privacy)
 
-https://github.com/user-attachments/assets/8fae0d41-6e23-4b7c-8de5-03618614a30b
+https://github.com/user-attachments/assets/cc1fdb63-3da0-4edd-aa44-759c0dc2eeee
 
 </div>
 
@@ -28,13 +26,15 @@ First launch: Yap downloads the Kokoro voice (~340 MB) on its own; grant Microph
 
 ## How you use it
 
+<p align="center"><img src="docs/yap-how.svg" width="640" alt="Ears: talk and Yap types it. Voice: highlight text and Yap reads it aloud."></p>
+
 | | Press | What happens |
 |---|---|---|
 | **Ears** | **⌘⇧D**, talk, **⌘⇧D** | A live preview floats while you talk. The accurate transcript is pasted at your cursor, in any app. |
 | **Voice** | Select text, **⌘⇧R** | It reads aloud as it synthesizes. Pause, stop and change speed from the menu bar. |
 | **Services** | Right-click ▸ **Read with Yap** | Same as Voice, from any app's context menu. |
 
-<p align="center"><img src="docs/yap-ui.png" width="820" alt="Yap's menu-bar popover (Ears and Voice) next to its Settings window"></p>
+<p align="center"><img src="docs/yap-ui.png" width="100%" alt="Yap's Settings window on the Voices page, its menu-bar popover, and the small window that shows your words as you talk"></p>
 
 Both shortcuts can be any chord, including a modifier-only one like ⌥⌘ held and released.
 
@@ -63,7 +63,7 @@ Inside the block: plain spoken sentences only. No markdown, code, tables, links 
 
 The same block, plus a simpler version, is in **Settings ▸ Agents** with a Copy button and a spoken example.
 
-![A "Speak to me" section an agent wrote, ready to read aloud](docs/speak-to-me.png)
+<p align="center"><img src="docs/speak-to-me.png" width="820" alt="The end of an agent's reply: a Speak to me section that asks for one decision, highlighted as Yap reads it aloud"></p>
 
 ### Let agents speak and listen on their own
 

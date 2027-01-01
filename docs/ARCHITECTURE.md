@@ -36,7 +36,7 @@ behind one int16-PCM contract.
 | Settings ▸ Voices: engine cards, the voice list per engine, the Clone a voice sheet, playback | `Views/VoicesPane.swift` |
 | Settings ▸ Diagnostics: each model and the chip that runs it | `Views/DiagnosticsTab.swift`, `ComputeCheck.swift` |
 | Settings ▸ Agents: the copy-ready "Speak to me" instructions for coding agents | `Views/AgentsTab.swift` |
-| UI screenshots of the menu and every Settings pane, light and dark (`--uishot <dir>`, sample history, never the user's) | `UIShotProbe.swift` |
+| UI screenshots of the menu and every Settings pane, light and dark (`--uishot <dir>`, sample history, never the user's; `--2x` for the README and videos, composed by `scripts/make_readme_art.py`) | `UIShotProbe.swift` |
 | Logic self-test / pipe probe | `Selftest.swift`, `CLITest.swift` |
 | **Dictation (ears)** | |
 | Microphone capture, streaming ASR, accurate batch transcription + rolling preview | `Dictation.swift` |
