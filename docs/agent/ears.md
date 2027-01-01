@@ -92,3 +92,10 @@ Spanish, French, German, Italian, Portuguese, Polish, Dutch and Russian, pooled:
 For the inserted text no row differs from v3 beyond chance, so a list to pick one language
 from would not improve it, and the choice stays English or automatic.
 `YAP_BATCH_MODEL=v2` runs a probe on the old model.
+
+## Which chip runs it
+
+Share of each encoder's work that macOS plans for the Neural Engine, M5 Max, macOS 27.2
+(2026-12-31): Parakeet Unified 99%, TDT v3 99%, Flash 98%. The decoders and joints are small
+and run on the CPU. Some older Neural Engines refuse a model and macOS moves it to the CPU
+without a word, so Settings ▸ Diagnostics ▸ Check this Mac (`ComputeCheck`) asks for the plan.

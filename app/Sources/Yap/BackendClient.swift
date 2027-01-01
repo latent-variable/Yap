@@ -12,7 +12,7 @@ struct VoiceInfo: Identifiable, Decodable, Hashable {
     var needs_cloning: Bool? = nil
 }
 
-struct HealthInfo: Decodable {
+struct HealthInfo: Decodable, Equatable {
     let status: String
     let model_loaded: Bool
     let files_present: Bool
@@ -99,7 +99,7 @@ struct BackendClient {
     /// Pocket engine status. `cloning` = the cloning weights are loaded;
     /// `cloning_installed` = the cloning weights are on disk (which is a
     /// different question from `cloning`, i.e. whether they are LOADED yet).
-    struct EngineInfo: Decodable {
+    struct EngineInfo: Decodable, Equatable {
         let installed: Bool; let loaded: Bool
         var cloning: Bool? = nil
         var cloning_installed: Bool? = nil

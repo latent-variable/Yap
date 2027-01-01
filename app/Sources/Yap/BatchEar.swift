@@ -28,6 +28,12 @@ struct BatchEar: Sendable {
             Dictation.modelsDirOnDisk.appendingPathComponent(config.family.repo.folderName, isDirectory: true)
         }
 
+        /// The part that does nearly all the work, for `ComputeCheck`.
+        var encoder: URL {
+            if let tdt { return AsrModels.defaultCacheDirectory(for: tdt).appending(path: "Encoder.mlmodelc") }
+            return Self.unifiedFolder.appending(path: Self.config.family.offlineEncoderFile(precision: .int8))
+        }
+
         var onDisk: Bool {
             if let tdt { return AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: tdt), version: tdt) }
             let f = Self.config.family

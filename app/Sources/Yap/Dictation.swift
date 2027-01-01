@@ -30,10 +30,11 @@ final class Dictation: ObservableObject {
             switch self {
             case .english: StreamingModelVariant.parakeetEou160ms.createManager()
             case .multilingual:
-                StreamingUnifiedAsrManager(config: UnifiedConfig(
-                    leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.auto)))
+                StreamingUnifiedAsrManager(config: Self.multilingualLive)
             }
         }
+        static let multilingualLive = UnifiedConfig(
+            leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.auto))
         var liveModelName: String { self == .english ? "Parakeet Flash" : "Nemotron Unified" }
 
         /// What the multilingual pair understands, by name.
@@ -128,6 +129,7 @@ final class Dictation: ObservableObject {
     private var captureFormat: AVAudioFormat?
     @Published private var finalASR: BatchEar?
     private var finalLoadedFor: EngineChoice?
+    var typingReady: Bool { finalASR != nil && finalLoadedFor == engineChoice }
     /// The model that writes the inserted text: the one loaded, which can be the older
     /// one while an update downloads, else the one this language will load.
     var typingModel: BatchEar.Model {

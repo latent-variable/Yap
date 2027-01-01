@@ -71,6 +71,16 @@ enum YapMain {
             let name = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : ""
             DictationProbe.runBench(path: path, model: BatchEar.Model(rawValue: name) ?? .unified)
         }
+        if CommandLine.arguments.contains("--computecheck") {   // which chip runs each dictation model on disk
+            Task {
+                for c in Dictation.EngineChoice.allCases {
+                    async let t = ComputeCheck.run(c.finalModel.encoder), l = ComputeCheck.run(c.liveEncoder, units: c.liveUnits)
+                    print("\(c.finalModel.name): \(await t?.label ?? "no answer")\n\(c.liveModelName): \(await l?.label ?? "no answer")")
+                }
+                exit(0)
+            }
+            dispatchMain()
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--dictlive"), CommandLine.arguments.count > i + 1 {
             let c = CommandLine.arguments.dropFirst(i + 2).first.flatMap(Dictation.EngineChoice.init) ?? .multilingual
             DictationProbe.runLive(path: CommandLine.arguments[i + 1], choice: c)

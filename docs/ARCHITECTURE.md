@@ -34,6 +34,7 @@ behind one int16-PCM contract.
 | Brand look (colours, titles, round buttons) shared by the menu, Settings and the HUD. Ink, paper and one marker yellow, which means "acts" or "live"; no gradients | `Views/Theme.swift` |
 | The mark: bars that spell a Y at rest and move as sound while Yap hears or speaks; the menu-bar icon; the pictures of what each half does | `Views/YapMark.swift` |
 | Settings ▸ Voices: engine cards, the voice list per engine, the Clone a voice sheet, playback | `Views/VoicesPane.swift` |
+| Settings ▸ Diagnostics: each model and the chip that runs it | `Views/DiagnosticsTab.swift`, `ComputeCheck.swift` |
 | Settings ▸ Agents: the copy-ready "Speak to me" instructions for coding agents | `Views/AgentsTab.swift` |
 | UI screenshots of the menu and every Settings pane, light and dark (`--uishot <dir>`, sample history, never the user's) | `UIShotProbe.swift` |
 | Logic self-test / pipe probe | `Selftest.swift`, `CLITest.swift` |
