@@ -236,7 +236,8 @@ shortcut keeps the mode you chose.
 You can read aloud without granting anything: set **Read source → Clipboard**.
 Then you copy text yourself (⌘C) and press the shortcut; Yap reads the
 clipboard. Reading your own clipboard is unrestricted, so no permission is
-involved.
+involved. Use a shortcut with a letter in it, like ⌘⇧R: one like ⌥⌘ needs the
+permission to be noticed in other apps.
 
 ## The stale-grant gotcha (and the fix)
 

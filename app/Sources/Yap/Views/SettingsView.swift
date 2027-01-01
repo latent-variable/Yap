@@ -301,7 +301,7 @@ private struct PermissionsTab: View {
                 Picker("Capture method", selection: $prefs.captureMode) {
                     ForEach(CaptureMode.allCases) { Text($0.label).tag($0) }
                 }
-                Text("Read source decides WHAT is read: your selection, your clipboard, or Auto (selection, then clipboard for terminals that hide it). Capture method decides HOW a selection is grabbed. Clipboard needs no permission: copy first, then press the shortcut.")
+                Text("Read source decides WHAT is read: your selection, your clipboard, or Auto (selection, then clipboard for terminals that hide it). Capture method decides HOW a selection is grabbed. Clipboard needs no permission if your shortcut has a letter in it: copy first, then press the shortcut.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text("Reading your selection")

@@ -91,7 +91,7 @@ From 27.3, macOS says Yap can "control your entire Mac and all apps" and keeps a
 - **Paste what you dictated** at your cursor.
 - **Notice a shortcut with no letter in it**, like ⌥⌘.
 
-It does not record what you type or look at your screen. To give it less, pick **Choose Apps** when you allow it. To give it nothing, set **Read source** to Clipboard: copy before you press the shortcut, and paste your dictation yourself. Turning off **Live Activity** (the ⓘ beside Yap in that list) shrinks the blue menu bar icon to a small plain one; Apple has no switch to remove it.
+It does not record what you type or look at your screen. To give it less, pick **Choose Apps** when you allow it. To give it nothing, set **Read source** to Clipboard: copy before you press the shortcut, and paste your dictation yourself. That needs a shortcut with a letter in it, like ⌘⇧R. Turning off **Live Activity** (the ⓘ beside Yap in that list) shrinks the blue menu bar icon to a small plain one; Apple has no switch to remove it.
 
 **Don't take my word for it.** Paste this into your coding agent:
 
