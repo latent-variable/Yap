@@ -231,6 +231,7 @@ enum CaptureProbe {
         // answer: with the whole grant, the per-app check must not say no.
         ok("with access to all apps, this app is allowed", Permissions.access != .all || Permissions.allowed(in: edit.bundleIdentifier),
            "(access: \(Permissions.access))")
+        TextInsert.postsPaste = true   // off since the dictations above; these must really paste
         let dictation = DictationController.shared
         let allowedWords = "pasted where allowed \(UUID().uuidString.prefix(6))"
         await stillInFront()
