@@ -9,7 +9,7 @@ struct DiagnosticsTab: View {
     @State private var health: HealthInfo?
     @State private var kokoro: BackendClient.EngineInfo?
     @State private var pocket: BackendClient.EngineInfo?
-    @State private var axTrusted = Permissions.axTrusted
+    @State private var access = Permissions.access
     @State private var live: ComputeCheck.Share?
     @State private var typing: ComputeCheck.Share?
     @State private var checking = false
@@ -38,7 +38,7 @@ struct DiagnosticsTab: View {
             Section("Checks") {
                 status("Voice engine", state.backend.restarting ? "Restarting" : health == nil ? "Not answering" : "Running", ok: health != nil)
                 if let e = state.backend.lastError { Text(e).font(.caption).foregroundStyle(.red) }
-                status("Accessibility", axTrusted ? "Allowed" : "Not allowed", ok: axTrusted)
+                status(Permissions.name, access == .all ? "Allowed" : access == .someApps ? "Only in chosen apps" : "Not allowed", ok: access == .all)
                 LabeledContent("Last text read from", value: state.lastMethod.rawValue)
                 Button("Open voice engine log") {
                     NSWorkspace.shared.open(FileManager.default.temporaryDirectory
@@ -131,6 +131,6 @@ struct DiagnosticsTab: View {
         if h != health { health = h }
         if e.kokoro != kokoro { kokoro = e.kokoro }
         if e.pocket != pocket { pocket = e.pocket }
-        if Permissions.axTrusted != axTrusted { axTrusted.toggle() }
+        if Permissions.access != access { access = Permissions.access }
     }
 }

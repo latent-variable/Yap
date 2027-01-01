@@ -108,8 +108,9 @@ final class DictationController: ObservableObject {
     /// Record a finished dictation and paste it at the cursor.
     /// Returns whether the text was actually pasted: false when Accessibility is
     /// missing and it was only copied, so callers (the agent API) do not claim more.
+    /// Not private: `--capturetest` drives it.
     @discardableResult
-    private func insertDictated(_ text: String, agent: Bool = false) -> Bool {
+    func insertDictated(_ text: String, agent: Bool = false) -> Bool {
         // Log before we try to paste — a dictation that fails to insert
         // (no Accessibility, dropped ⌘V) is exactly what History rescues.
         HistoryStore.shared.recordDictated(text, detail: Self.historyDetail(target: targetName, agent: agent))
@@ -121,19 +122,33 @@ final class DictationController: ObservableObject {
         // text on the clipboard (no restore), keep the HUD up with a clear
         // message, and open the Accessibility pane so the next dictation
         // just works.
-        guard Permissions.axTrusted else {
+        // From macOS 27.3 the grant can cover some apps and not this one, and the
+        // overall check still says yes, so the app about to get the ⌘V is asked about.
+        let app = NSWorkspace.shared.frontmostApplication
+        guard Permissions.allowed(in: app?.bundleIdentifier) else {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(text, forType: .string)
-            dictation.note("Copied. Enable Accessibility for Yap, then ⌘V to paste.")
-            Permissions.requestAX()
-            Permissions.openAXSettings()
+            dictation.note(Self.copiedNote(app: app?.localizedName, anyApp: Permissions.axTrusted))
+            if Permissions.axTrusted, let id = app?.bundleIdentifier {
+                Permissions.request(in: id)
+            } else {
+                Permissions.requestAX()
+                Permissions.openAXSettings()
+            }
             dismissHUDLater(after: 5)
             return false
         }
         hideHUD()
         TextInsert.insertAtCursor(text)
         return true
+    }
+
+    /// What the HUD says when the words could only be copied. `anyApp`: Yap is allowed
+    /// somewhere, so what is missing is this one app.
+    nonisolated static func copiedNote(app: String?, anyApp: Bool) -> String {
+        anyApp ? "Copied. Yap isn't allowed in \(app ?? "this app"). Press ⌘V to paste."
+               : "Copied. Press ⌘V to paste, and allow Yap in System Settings."
     }
 
     /// Clear a lingering message and hide the HUD after a pause, unless a newer
@@ -783,8 +798,14 @@ struct DictationHUD: View {
         case .listening:    return "Listening"
         case .finishing:    return "Finishing…"
         case .transcribing: return "Transcribing…"
-        case .error(let m): return m
+        case .error(let m): return Self.message(m).title
         }
+    }
+
+    /// A message split over the HUD's two lines, which used to both say all of it.
+    nonisolated static func message(_ m: String) -> (title: String, body: String) {
+        let copied = "Copied. "
+        return m.hasPrefix(copied) ? ("Copied", String(m.dropFirst(copied.count))) : ("Dictation", m)
     }
 
     /// What the box shows: accurate head + live tail — see `TranscriptStitch`.
@@ -793,7 +814,7 @@ struct DictationHUD: View {
     }
 
     private var transcriptText: String {
-        if case .error(let m) = dictation.state { return m }
+        if case .error(let m) = dictation.state { return Self.message(m).body }
         if displayText.isEmpty {
             return dictation.state == .listening ? "Speak now…" : " "
         }

@@ -34,6 +34,13 @@ enum TextCapture {
         let clipboardChanged = lastSeenChangeCount.map { pb.changeCount != $0 }
         Log.write("capture start mode=\(mode.rawValue) axTrusted=\(trusted) app=\(app ?? "unknown")"
                   + " clipboardChanged=\(clipboardChanged.map { String($0) } ?? "unknown")")
+        // A ⌘C that macOS blocks would also count as "⌘C never works here", and that
+        // outlives the user allowing the app.
+        if let refused = refusedApp() {
+            Log.write("capture: not allowed in \(refused.bundleIdentifier ?? "this app")")
+            lastSeenChangeCount = pb.changeCount
+            return Capture(text: "", method: .none)
+        }
         let record = allowCopySkip ? app.flatMap { copyRecords[$0] } : nil
         func viaCopy() async -> String? {
             // A press right after the highlight can beat the app's own copy of it
@@ -243,6 +250,16 @@ enum TextCapture {
         copyRecords[app] = noting(copyRecords[app], worked: worked)
     }
 
+    /// The app a capture would read, when the user allowed Yap in some apps and not
+    /// in that one (macOS 27.3). Nil when it is allowed, and when Yap is allowed
+    /// nowhere, which the callers already handle.
+    @MainActor static func refusedApp() -> NSRunningApplication? {
+        guard Permissions.axTrusted || Permissions.probeAllowed != nil, let pid = targetPID(),
+              let app = NSRunningApplication(processIdentifier: pid),
+              !Permissions.allowed(in: app.bundleIdentifier) else { return nil }
+        return app
+    }
+
     /// Bundle id of the app whose selection a capture reads.
     @MainActor private static func targetAppID() -> String? {
         guard let pid = targetPID() else { return nil }
@@ -251,7 +268,9 @@ enum TextCapture {
 
     /// Full state dump for the `--diag` CLI and the Diagnostics tab.
     static func diagnose() -> String {
-        var s = "Accessibility trusted: \(Permissions.axTrusted)\n"
+        var s = "\(Permissions.name): \(Permissions.access)\n"
+        let front = NSWorkspace.shared.frontmostApplication
+        s += "Allowed in \(front?.localizedName ?? "the front app"): \(Permissions.allowed(in: front?.bundleIdentifier))\n"
         let ax = viaAccessibility()
         s += "AX selected text: \(ax.map { "\($0.count) chars" } ?? "nil")\n"
         let clip = viaClipboard()
@@ -350,6 +369,8 @@ enum TextCapture {
         let source: AXUIElement
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == me, let pid = lastExternalPID {
             source = AXUIElementCreateApplication(pid)   // Yap is active: ask the app behind it
+        } else if Permissions.access == .someApps, let pid = targetPID() {
+            source = AXUIElementCreateApplication(pid)   // allowed in this app, not system-wide
         } else {
             source = AXUIElementCreateSystemWide()
         }
@@ -408,7 +429,7 @@ enum TextCapture {
         if !changed {
             Log.write(Permissions.axTrusted
                 ? "clipboard: ⌘C produced no change (no selection?)"
-                : "clipboard: ⌘C produced no change AND Accessibility NOT granted — synthetic Copy is likely blocked")
+                : "clipboard: ⌘C produced no change AND Yap is not allowed to control apps — synthetic Copy is likely blocked")
         }
 
         restore(pb, saved)
@@ -503,7 +524,7 @@ enum TextCapture {
         if !changed {
             Log.write(Permissions.axTrusted
                 ? "clipboard: ⌘C produced no change after retries (no selection?)"
-                : "clipboard: ⌘C produced no change AND Accessibility NOT granted — synthetic Copy is likely blocked")
+                : "clipboard: ⌘C produced no change AND Yap is not allowed to control apps — synthetic Copy is likely blocked")
         }
 
         // clipboard restored by the defer above, unless the copy is kept

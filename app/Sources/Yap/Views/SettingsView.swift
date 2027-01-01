@@ -274,16 +274,17 @@ private struct DictationTab: View {
 private struct PermissionsTab: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var state: AppState
-    @State private var trusted = Permissions.axTrusted
+    @State private var access = Permissions.access
     @State private var mic = AVCaptureDevice.authorizationStatus(for: .audio)
     var body: some View {
         Form {
             Section("Permissions") {
-                permissionRow("Accessibility", granted: trusted,
-                              detail: trusted ? "Yap can read your selected text and paste dictation."
-                                              : "Needed to read your selection and paste dictation.") {
-                    Button("Grant") { Permissions.requestAX(); Permissions.openAXSettings() }
-                    Button("Recheck") { trusted = Permissions.axTrusted }
+                permissionRow(Permissions.name, granted: access == .all, detail: accessDetail) {
+                    Button("Open Settings") {
+                        if access == .none { Permissions.requestAX() }
+                        Permissions.openAXSettings()
+                    }
+                    Button("Recheck") { access = Permissions.access }
                 }
                 permissionRow("Microphone", granted: mic == .authorized,
                               detail: mic == .authorized ? "Dictation can hear you." : "Needed for dictation and recording a voice to clone.") {
@@ -324,8 +325,16 @@ private struct PermissionsTab: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in recheck() }
     }
 
+    private var accessDetail: String {
+        switch access {
+        case .all: "Yap can read your selected text and paste dictation."
+        case .someApps: "Yap reads and pastes only in the apps you chose. Anywhere else, dictation is copied for you to paste."
+        case .none: "Needed to read your selection and paste dictation. \(Permissions.steps)"
+        }
+    }
+
     private func recheck() {
-        trusted = Permissions.axTrusted
+        access = Permissions.access
         mic = AVCaptureDevice.authorizationStatus(for: .audio)
     }
 

@@ -70,7 +70,17 @@ enum UIShotProbe {
                                to: out.appending(path: "menu-listening-\(suffix).png")) { written += 1 }
                 if await shoot(DictationHUD(controller: .shared).padding(20).background(ground), width: 500, height: nil,
                                look: look, to: out.appending(path: "hud-\(suffix).png")) { written += 1 }
+                // Words that could only be copied, and the menu before Yap is allowed.
+                ears.pose(.error(DictationController.copiedNote(app: "Visual Studio Code", anyApp: true)))
+                if await shoot(DictationHUD(controller: .shared).padding(20).background(ground), width: 500, height: nil,
+                               look: look, to: out.appending(path: "hud-copied-\(suffix).png")) { written += 1 }
                 ears.pose(.idle)
+                let source = prefs.readSource
+                state.axTrusted = false; prefs.readSource = .selection
+                if await shoot(MenuContent().environmentObject(state).environmentObject(prefs).background(ground),
+                               width: MenuContent.width, height: nil, look: look,
+                               to: out.appending(path: "menu-permission-\(suffix).png")) { written += 1 }
+                state.axTrusted = true; prefs.readSource = source
                 // The menu-bar icon at its real size: rest, reading, paused.
                 let icons = HStack(spacing: 14) {
                     ForEach(Array(MenuBarIcon.Look.allCases.enumerated()), id: \.offset) { Image(nsImage: MenuBarIcon.image($0.element)) }

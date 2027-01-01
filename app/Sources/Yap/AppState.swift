@@ -595,6 +595,14 @@ final class AppState: ObservableObject {
         return secondsSinceWarning.map { $0 >= 4 } ?? true
     }
 
+    /// Apps macOS was already told to ask about this run. Once each: a user who said
+    /// no must not meet the question again on every press.
+    private var askedApps = Set<String>()
+    private func askOnce(_ bundleID: String) {
+        guard askedApps.insert(bundleID).inserted else { return }
+        Permissions.request(in: bundleID)
+    }
+
     private func runRead(forced: Bool = false) async {
         // Ignore a re-trigger fired during the (now async) capture window — the
         // first capture is still in flight; a second would just race it. Checks
@@ -626,6 +634,10 @@ final class AppState: ObservableObject {
 
         let capture: Capture
         let source = prefs.readSource
+        // Allowed in some apps but not in this one (macOS 27.3): have macOS ask about
+        // it. The capture then comes back empty instead of pressing ⌘C at a wall.
+        let refusedApp = source == .clipboard ? nil : TextCapture.refusedApp()
+        if let id = refusedApp?.bundleIdentifier { askOnce(id) }
         if !Self.capturesSelection(source, forced: forced, axTrusted: Permissions.axTrusted) {
             let pb = NSPasteboard.general.string(forType: .string) ?? ""
             TextCapture.noteClipboardRead()
@@ -707,8 +719,11 @@ final class AppState: ObservableObject {
             // Distinguish "nothing selected" from "can't capture because no permission".
             if prefs.readSource != .clipboard && !Permissions.axTrusted {
                 Log.write("read aborted: no capture and Accessibility not granted")
-                refusePress("Grant Accessibility to capture", idleAfter: 3)
+                refusePress("Allow Yap to read your selection", idleAfter: 3)
                 Permissions.requestAX()
+            } else if let refusedApp {
+                Log.write("read aborted: not allowed in \(refusedApp.bundleIdentifier ?? "this app")")
+                refusePress("Yap isn't allowed in \(refusedApp.localizedName ?? "this app")", idleAfter: 3)
             } else {
                 Log.write("read aborted: no text captured (source=\(prefs.readSource.rawValue))")
                 refusePress("No text captured", idleAfter: 3)
