@@ -224,6 +224,7 @@ final class AppState: ObservableObject {
         var clean = true
         /// Follow which word is being heard (`heardWord`).
         var words = false
+        var quickStart = false
     }
 
     /// What one read actually uses.
@@ -234,6 +235,7 @@ final class AppState: ObservableObject {
         /// Semitones; nil is the user's own pitch setting.
         var pitch: Double?
         var effect: VoiceEffect?
+        var quickStart = false
     }
 
     enum ReadOutcome: Equatable {
@@ -805,7 +807,8 @@ final class AppState: ObservableObject {
         let speed = o.speed ?? prefsSpeed
         let overridden = engine != nil || voice != nil
         let id = voice ?? (eff == "pocket" ? prefsHDVoice : prefsVoice)
-        let read = ReadParams(engine: eff, voice: id, speed: speed, pitch: o.pitch, effect: o.effect)
+        let read = ReadParams(engine: eff, voice: id, speed: speed, pitch: o.pitch, effect: o.effect,
+                              quickStart: o.quickStart)
         guard overridden else { return .success(read) }
         if eff == "pocket" && !hdInstalled {
             return .failure(APIError(400, "engine_unavailable", "The Pocket engine is not installed. Install it from Yap Settings, Engine."))
@@ -1035,6 +1038,7 @@ final class AppState: ObservableObject {
                                                 speed: 1.0, pauseScale: prefs.pauseScale,
                                                 engine: p.engine,
                                                 pitch: p.pitch ?? prefs.pitch / 100,
+                                                quickStart: p.quickStart,
                                                 awaitCapacity: streamGate(gen: gen),
                                                 onMark: tracker.map { t in { t.mark($0) } }) { [weak self] data in
                 guard let self, gen == self.generation else { return }

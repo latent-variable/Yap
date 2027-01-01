@@ -137,12 +137,16 @@ enum AgentSelftest {
         } else { ok("pitch and effect parse", false) }
         if case .success(let r) = speak(#"{"text":"hi"}"#) {
             ok("...and are absent unless asked for", r.pitch == nil && r.effect == nil)
+            ok("a quick start is off unless asked for", !r.quickStart)
         }
         ok("the words are followed only when asked",
            { if case .success(let a) = speak(#"{"text":"hi","words":true}"#), case .success(let b) = speak(#"{"text":"hi"}"#) { return a.words && !b.words }; return false }())
         ok("words must be a boolean", code(speak(#"{"text":"hi","words":"yes"}"#)) == "bad_field")
         ok("pitch outside -6 to 4 is rejected",
            code(speak(#"{"text":"hi","pitch":-6.5}"#)) == "bad_field" && code(speak(#"{"text":"hi","pitch":5}"#)) == "bad_field")
+        if case .success(let r) = speak(#"{"text":"hi","quick_start":true}"#) {
+            ok("a quick start is read", r.quickStart)
+        } else { ok("a quick start parses", false) }
         ok("pitch must be a number", code(speak(#"{"text":"hi","pitch":"-3"}"#)) == "bad_field")
         ok("an unknown effect is rejected, and the answer names the ones there are",
            { if case .failure(let e) = speak(#"{"text":"hi","effect":"chipmunk"}"#) { return e.code == "bad_field" && e.message.contains("clean-machine") }; return false }())
@@ -193,6 +197,10 @@ enum AgentSelftest {
         ok("a speed override changes only the speed", params(resolve(.init(speed: 2))) == "kokoro/am_puck/2.0")
         if case .success(let p) = resolve(.init(voice: "af_heart", pitch: -2, effect: .radio)) {
             ok("pitch and effect travel with the read", p.pitch == -2 && p.effect == .radio)
+            ok("a quick start is not taken unasked", !p.quickStart)
+        } else { ok("pitch and effect travel with the read", false) }
+        if case .success(let p) = resolve(.init(voice: "af_heart", quickStart: true)) {
+            ok("a quick start travels with the read", p.quickStart)
         } else { ok("pitch and effect travel with the read", false) }
         ok("a bare voice id uses the current engine", params(resolve(.init(voice: "af_heart"))) == "kokoro/af_heart/1.25")
         ok("engine:voice names both", params(resolve(.init(voice: "pocket:eve"))) == "pocket/eve/1.25")

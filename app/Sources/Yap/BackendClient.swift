@@ -172,7 +172,7 @@ struct BackendClient {
 
     private func synthRequest(_ text: String, voice: String, speed: Double,
                               pauseScale: Double, engine: String, wav: Bool, marks: Bool = false,
-                              pitch: Double = 0) -> URLRequest {
+                              pitch: Double = 0, quickStart: Bool = false) -> URLRequest {
         var url = base.appending(path: "synthesize")
         if wav { url.append(queryItems: [URLQueryItem(name: "format", value: "wav")]) }
         var req = authed(url)
@@ -182,6 +182,7 @@ struct BackendClient {
                                    "pause_scale": pauseScale, "engine": engine]
         if marks { body["marks"] = true }
         if pitch != 0 { body["pitch"] = pitch }
+        if quickStart { body["quick_start"] = true }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         return req
     }
@@ -203,11 +204,13 @@ struct BackendClient {
     func streamPCM(text: String, voice: String, speed: Double, pauseScale: Double = 1.0,
                    engine: String = "kokoro",
                    pitch: Double = 0,
+                   quickStart: Bool = false,
                    awaitCapacity: (@Sendable () async -> Bool)? = nil,
                    onMark: ((SegmentMark) -> Void)? = nil,
                    onChunk: @escaping (Data) -> Void) async throws {
         let req = synthRequest(text, voice: voice, speed: speed, pauseScale: pauseScale,
-                               engine: engine, wav: false, marks: onMark != nil, pitch: pitch)
+                               engine: engine, wav: false, marks: onMark != nil, pitch: pitch,
+                               quickStart: quickStart)
         let (bytes, response) = try await session.bytes(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw NSError(domain: "Yap", code: http.statusCode,
