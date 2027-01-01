@@ -32,7 +32,7 @@ struct DiagnosticsTab: View {
             Section("Voice") {
                 row("Kokoro", job("kokoro"), kokoroDevice, voice(kokoro))
                 row("Pocket", job("pocket"), "CPU", voice(pocket))
-                Text("Both voices run fastest on the CPU, so there is nothing to choose here.")
+                Text("Nothing to set here. Kokoro was slower when we tried the other chips, and Pocket is built for the CPU.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Checks") {
