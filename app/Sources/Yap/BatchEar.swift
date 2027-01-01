@@ -10,6 +10,10 @@ struct BatchEar: Sendable {
         case v2        // Parakeet TDT v2: English, what came before; used until Unified is on disk
         case v3        // Parakeet TDT v3: 25 languages
 
+        var name: String {
+            switch self { case .unified: "Parakeet Unified"; case .v2: "Parakeet TDT v2"; case .v3: "Parakeet TDT v3" }
+        }
+
         /// Does it skip whole phrases, so `DictationHoles` must look for them? The TDT
         /// models do. Unified skipped 1 in 1,925 decodes, and its looser word times made
         /// the repair see holes that were not there: 199 of 212 repairs hurt the text.

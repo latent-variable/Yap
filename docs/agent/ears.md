@@ -9,7 +9,7 @@ owns the hotkey, the floating HUD, and paste-at-cursor.
 
 Two-model design (mirrors FluidVoice), an agent must keep these straight:
 
-- **Streaming model** (Parakeet EOU Flash English / Nemotron multilingual) drives
+- **Streaming model** (Parakeet EOU Flash English / Nemotron Unified multilingual) drives
   the *instant* live transcript — low latency, but lossy (cuts/misses words).
 - **Accurate batch model** (Parakeet Unified English / TDT v3 multilingual, both behind `BatchEar`) produces
   the inserted text, and also powers a **rolling preview**: `refineLoop`
@@ -76,5 +76,19 @@ Unified against v2 is -0.53 points (95% -0.89 to -0.16). Nano against Unified is
 (-0.41 to +0.20), so no real difference, at nearly three times the time and 590 MB of memory.
 In Yap's own session measure Unified and v2 tie (1.6% on clean speech) and so does the
 delay after stop. Unified names words about 0.32 s later than v2, which `BatchEar`
-corrects. Only English was compared; multilingual stays on v3.
+corrects.
+
+**The other languages** (2026-12-31). Word errors in percent on 60 FLEURS clips each of
+Spanish, French, German, Italian, Portuguese, Polish, Dutch and Russian, pooled:
+
+| Job | Model | Told nothing | Told the language |
+|---|---|---|---|
+| Live words | Nemotron Streaming 560 ms (before; English only) | 95.2 | |
+| Live words | **Nemotron Unified, 560 ms** (now) | 9.3 | 8.0 |
+| Inserted text | **Parakeet TDT v3** (kept) | 5.9 | |
+| Inserted text | Nemotron Unified, int8 | 6.2 | 5.7 |
+| Inserted text | Nemotron Unified, fp16 | 6.2 | 5.6 |
+
+For the inserted text no row differs from v3 beyond chance, so a list to pick one language
+from would not improve it, and the choice stays English or automatic.
 `YAP_BATCH_MODEL=v2` runs a probe on the old model.

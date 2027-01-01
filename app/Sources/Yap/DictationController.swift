@@ -779,7 +779,7 @@ struct DictationHUD: View {
     private var statusLabel: String {
         switch dictation.state {
         case .idle:         return "Ready"
-        case .loadingModel: return "Loading \(dictation.engineChoice.label) model…"
+        case .loadingModel: return "Loading the speech model…"
         case .listening:    return "Listening"
         case .finishing:    return "Finishing…"
         case .transcribing: return "Transcribing…"

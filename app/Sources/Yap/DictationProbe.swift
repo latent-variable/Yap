@@ -155,6 +155,42 @@ enum DictationProbe {
 
     /// Press stop at the final word's onset, while real-time tap buffers keep
     /// arriving. The immediate-stop control must lose the post-press audio.
+    /// `--dictlive <audio> [english|multilingual]`: a session in real time, then the live
+    /// words beside the inserted text. They come from two models, so a live model that
+    /// does not know the language shows up as words the other never heard.
+    static func runLive(path: String, choice: Dictation.EngineChoice) -> Never {
+        Task { @MainActor in
+            do {
+                let d = Dictation()
+                await d.loadModelAwaiting(choice)
+                await d.awaitFinalModel()
+                let audio = try loadMicLike(path)
+                addNoise(audio)
+                let feed = try await d.startSimulated(format: audio.format)
+                let t = Date()
+                var off: AVAudioFrameCount = 0
+                while off < audio.frameLength {
+                    let n = min(4096, audio.frameLength - off)
+                    let chunk = AVAudioPCMBuffer(pcmFormat: audio.format, frameCapacity: n)!
+                    chunk.frameLength = n
+                    memcpy(chunk.floatChannelData![0], audio.floatChannelData![0] + Int(off), Int(n) * 4)
+                    feed(chunk)
+                    off += n
+                    let wait = t.addingTimeInterval(Double(off) / audio.format.sampleRate).timeIntervalSinceNow
+                    if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+                }
+                let live = d.partial
+                let text = await d.stopAndTranscribe() ?? ""
+                let heard = Set(words(text)), shared = words(live).filter(heard.contains).count
+                print("live (\(choice.liveModelName)): \(live)\ninserted (\(d.typingModel.name)): \(text)")
+                let ok = !heard.isEmpty && Double(shared) >= 0.6 * Double(words(text).count)
+                print("\(ok ? "PASS" : "FAILED"): \(shared) live words are among the \(words(text).count) inserted")
+                exit(ok ? 0 : 1)
+            } catch { print("FAILED: \(error)"); exit(1) }
+        }
+        dispatchMain()
+    }
+
     static func runEnding(path: String, immediate: Bool) -> Never {
         Task { @MainActor in
             do {

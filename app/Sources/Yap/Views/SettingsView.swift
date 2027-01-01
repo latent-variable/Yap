@@ -243,7 +243,15 @@ private struct DictationTab: View {
                     ForEach(Dictation.EngineChoice.allCases) { Text($0.label).tag($0) }
                 }
                 .disabled(dictation.state == .listening || dictation.state == .finishing || dictation.state == .loadingModel)
-                Text("English is fastest and most accurate for English. Multilingual understands 25 languages. Switching downloads that model pair if it is missing.")
+                Text(dictation.engineChoice == .english
+                     ? "Best if you only dictate in English. To speak another language, choose 25 languages: Yap works out which one you are speaking. Its models download the first time, about 1 GB."
+                     : "Yap works out which one you are speaking: \(Dictation.EngineChoice.languages.formatted(.list(type: .or).locale(Locale(identifier: "en")))). If you only dictate in English, choose English: it makes fewer mistakes.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Speech models") {
+                LabeledContent("Types your text", value: dictation.typingModel.name)
+                LabeledContent("Shows words as you talk", value: dictation.engineChoice.liveModelName)
+                Text("Both are made by NVIDIA and run on this Mac. Your voice never leaves it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("While you talk") {
@@ -779,7 +787,7 @@ private struct ModelsTab: View {
             }
 
             Section("Dictation models") {
-                Picker("Engine", selection: Binding(
+                Picker("Language", selection: Binding(
                     get: { dictation.engineChoice },
                     set: { c in dictation.requestLoad(c) }
                 )) {
@@ -810,7 +818,7 @@ private struct ModelsTab: View {
                         }.buttonStyle(CapsuleButtonStyle())
                     }
                 }
-                Text("English uses Parakeet Flash (streaming) and Parakeet Unified (final); Multilingual uses Nemotron (streaming) and Parakeet TDT v3 (final). The selected pair downloads at launch when Dictation is on, or when you request it here.")
+                Text("\(dictation.typingModel.name) types your text and \(dictation.engineChoice.liveModelName) shows words as you talk. The selected pair downloads at launch when Dictation is on, or when you request it here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -847,7 +855,7 @@ private struct ModelsTab: View {
     }
 
     private var parakeetStatus: String {
-        if dictation.modelReady { return "Loaded (\(dictation.engineChoice.label))" }
+        if dictation.modelReady { return "Loaded" }
         return parakeetPresent ? "Downloaded" : "Not downloaded"
     }
 }
