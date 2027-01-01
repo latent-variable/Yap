@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `Yap --uishot <dir> [--only menu,general]` — render the menu popover (both halves) and every
+/// `Yap --uishot <dir> [--only menu,general] [--2x]` — render the menu popover (both halves) and every
 /// Settings pane to PNGs, in light and dark, without opening the menu bar.
 ///
 /// For reviewing the UI from a terminal or handing it to a critic: the real
@@ -9,7 +9,9 @@ import SwiftUI
 /// drawn with `cacheDisplay`. Seeded with a sample "last read" so the cards
 /// show. Blur materials draw flat here, so the popover sits on a plain
 /// background that stands in for the menu material. `--only` keeps the images whose
-/// names contain one of its words: the full set takes a minute.
+/// names contain one of its words: the full set takes a minute. `--2x` draws the
+/// Settings panes at double size without their title bar, for the README and videos;
+/// without it they are photographed on screen, at the screen's own resolution.
 ///
 /// Run the bare `swift build` binary, not the bundle: its preferences live in
 /// the executable's own defaults domain, so the two keys it sets (which menu
@@ -220,7 +222,7 @@ enum UIShotProbe {
         // A titled window draws its toolbar and sidebar chrome only when it is
         // really on screen, so take that one with `screencapture` (needs the
         // Screen Recording grant for the terminal; falls back to cacheDisplay).
-        if height != nil, onScreen(window) {
+        if height != nil, !CommandLine.arguments.contains("--2x"), onScreen(window) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             p.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
@@ -240,6 +242,14 @@ enum UIShotProbe {
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
         else { return false }
         rep.size = bounds.size
+        // The window paints its own background, not the view: put it under, or a
+        // Settings pane comes out as white text on nothing.
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            look?.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
+            NSGraphicsContext.restoreGraphicsState()
+        }
         target.cacheDisplay(in: bounds, to: rep)
         window.orderOut(nil)
         guard let png = rep.representation(using: .png, properties: [:]) else { return false }
