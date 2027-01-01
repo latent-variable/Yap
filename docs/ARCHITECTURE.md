@@ -18,7 +18,7 @@ behind one int16-PCM contract.
 | Global hotkey (Carbon) | `HotKey.swift` |
 | Text capture (AX + clipboard) | `TextCapture.swift` |
 | Refused-read notice next to the pointer (shows with sounds muted, never takes focus) | `Notice.swift` |
-| Accessibility permission | `Permissions.swift` |
+| Permission to read and paste in other apps: its name per macOS version, and whether this app is allowed (27.3 can limit it to some) | `Permissions.swift` |
 | Preprocessing / cleanup | `Preprocess.swift` |
 | Backend HTTP client | `BackendClient.swift` |
 | Backend process supervisor | `BackendManager.swift` |
@@ -164,7 +164,7 @@ stop hotkey
   → otherwise batch-decode the full recording when the batch model is usable and the recorder did not overflow
   → if accurate batch text is unavailable or empty, drain queued audio and finish streaming ASR as the fallback
   → optional Fillers.clean
-  → with Accessibility, TextInsert pastes at the cursor; otherwise the transcript stays on the clipboard for ⌘V
+  → if Yap is allowed in the app in front, TextInsert pastes at the cursor; otherwise the transcript stays on the clipboard for ⌘V
 ```
 
 The stop press allows up to 0.6 seconds for the final word and the last mic buffers

@@ -22,7 +22,7 @@ brew install --cask latent-variable/tap/yap
 
 Or grab `Yap-*.dmg` from [Releases](https://github.com/latent-variable/Yap/releases), drag it to Applications, and run `xattr -cr /Applications/Yap.app` once (it's open source, not notarized). Or build it: `git clone https://github.com/latent-variable/Yap.git && cd Yap && bash scripts/build_app.sh && open dist/Yap.app`.
 
-First launch: Yap downloads the Kokoro voice (~340 MB) on its own; grant Microphone and Accessibility when asked. The app bundles its own Python, so there is nothing else to install.
+First launch: Yap downloads the Kokoro voice (~340 MB) on its own; grant Microphone and Accessibility when asked (macOS 27.3 calls the second one **System & App Protection Override**). The app bundles its own Python, so there is nothing else to install.
 
 ## How you use it
 
@@ -79,7 +79,7 @@ It is HTTP over a private socket in `~/Library/Application Support/Yap`, so no w
 
 ## Privacy
 
-Everything runs on your Mac: no account, no telemetry, and your audio and text never leave it. **Accessibility** lets Yap read your selection and paste; **Microphone** feeds dictation. Don't want to grant Accessibility? Set **Read source** to Clipboard and copy text yourself.
+Everything runs on your Mac: no account, no telemetry, and your audio and text never leave it. **Accessibility** (System & App Protection Override from macOS 27.3) lets Yap read your selection and paste; **Microphone** feeds dictation. Don't want to grant Accessibility? Set **Read source** to Clipboard and copy text yourself.
 
 Yap goes online only to download models (the Kokoro voice on first launch, the dictation pair at launch while Dictation is on, Pocket's files when it loads, and anything you start in Settings) and for automatic update checks at launch, throttled to at most once per 24 hours, that you can turn off. The full list is in [docs/PRIVACY.md](docs/PRIVACY.md).
 

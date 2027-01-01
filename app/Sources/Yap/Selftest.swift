@@ -211,6 +211,21 @@ enum Selftest {
                 TranscriptStitch.merge(refined: "one two .", partial: "one two . three"),
                 "one two . three")
 
+        print("Permission — its name, and access to some apps only (macOS 27.3)")
+        do {
+            checkEq("macOS 26 calls it", Permissions.name(major: 26, perApp: false), "Accessibility")
+            checkEq("macOS 27.0 calls it", Permissions.name(major: 27, perApp: false), "Device Control and Data Access")
+            checkEq("macOS 27.3 calls it", Permissions.name(major: 27, perApp: true), "System & App Protection Override")
+            checkEq("not granted", "\(Permissions.access(trusted: false, all: true))", "none")
+            checkEq("granted for some apps", "\(Permissions.access(trusted: true, all: false))", "someApps")
+            checkEq("granted for all", "\(Permissions.access(trusted: true, all: true))", "all")
+            checkEq("granted, before 27.3", "\(Permissions.access(trusted: true, all: nil))", "all")
+            checkEq("copied, this app is not allowed", DictationController.copiedNote(app: "Notes", anyApp: true),
+                    "Copied. Yap isn't allowed in Notes. Press ⌘V to paste.")
+            let hud = DictationHUD.message(DictationController.copiedNote(app: "Notes", anyApp: true))
+            checkEq("the window says it once", "\(hud.title) | \(hud.body)", "Copied | Yap isn't allowed in Notes. Press ⌘V to paste.")
+        }
+
         print("Read press — the menu button reads the clipboard, again and again")
         do {
             func fb(_ src: ReadSource, _ forced: Bool) -> String { AppState.fallsBackToClipboard(src, forced: forced) ? "clipboard" : "nothing" }

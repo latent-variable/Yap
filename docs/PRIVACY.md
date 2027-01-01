@@ -73,6 +73,17 @@ Each needs exactly one grant, and you can use either half without the other.
 
 ### Accessibility (reading a selection, and typing a transcript back)
 
+Apple renamed this permission. Up to macOS 26 it is **Accessibility**, in 27.0 it is
+**Device Control and Data Access**, and from 27.3 it is **System & App Protection
+Override**. It is the same grant, and one you gave before an update carries over.
+The warning in 27.3 describes everything the permission could allow an app to do.
+What Yap does with it is the list below.
+
+macOS 27.3 can also limit Yap to apps you choose (**Choose Apps**). Yap then reads
+and pastes only there. In any other app it copies your dictation and tells you to
+press ⌘V. The icon macOS shows in the menu bar means Yap just read or pasted in the
+app it names.
+
 macOS protects three capabilities behind it:
 
 1. **Reading the selected text of another app.** macOS only lets a *trusted*
@@ -210,7 +221,8 @@ matching the new binary. Symptom: the toggle is on yet Yap still asks.
 
 Fix it cleanly:
 
-1. System Settings ▸ Privacy & Security ▸ Accessibility.
+1. System Settings ▸ Privacy & Security ▸ Accessibility (System & App Protection
+   Override from macOS 27.3).
 2. Select **Yap**, click **−** to remove it.
 3. Relaunch Yap and grant again (fresh entry, bound to the current binary).
 

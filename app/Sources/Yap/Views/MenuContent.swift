@@ -294,12 +294,12 @@ struct MenuContent: View {
 
     private var permissionBanner: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Accessibility needed to read selected text", systemImage: "lock.shield")
+            Label("Yap needs permission to read selected text", systemImage: "lock.shield")
                 .font(.caption.bold()).foregroundStyle(.orange)
-            Text("Grant access, or switch Read source to Clipboard (copy first, then press the shortcut — no permission needed).")
+            Text("In Settings: \(Permissions.steps) Or use the clipboard: copy first, then press the shortcut. That needs no permission.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Grant Access") { Permissions.requestAX(); Permissions.openAXSettings() }
+                Button("Open Settings") { Permissions.requestAX(); Permissions.openAXSettings() }
                     .controlSize(.small).buttonStyle(.borderedProminent).tint(.orange)
                 Button("Use Clipboard") { prefs.readSource = .clipboard }
                     .controlSize(.small)

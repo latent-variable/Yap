@@ -53,6 +53,8 @@ enum CaptureProbe {
         }
         let fm = FileManager.default
         let pb = NSPasteboard.general
+        // The dictations below must not land in the user's own history.
+        setenv("YAP_HISTORY_FILE", fm.temporaryDirectory.appending(path: "yap-capture-history-\(getpid()).json").path, 1)
         // The user's clipboard, every type, put back on every exit.
         let saved: [[String: Data]] = (pb.pasteboardItems ?? []).map { item in
             var d: [String: Data] = [:]
@@ -111,9 +113,24 @@ enum CaptureProbe {
             print("  \(cond ? "PASS" : "FAIL") \(name) \(detail)")
             if !cond { failures += 1 }
         }
+        /// Someone is using this Mac: stop before a key or a paste lands in their app.
+        /// Checked before every press, key and paste below.
+        func stillInFront() async {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier != edit.processIdentifier else { return }
+            print("capturetest STOPPED: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "another app") came forward. Run it again when the Mac is idle.")
+            pb.clearContents()
+            pb.writeObjects(saved.map { d in
+                let item = NSPasteboardItem()
+                for (t, v) in d { item.setData(v, forType: NSPasteboard.PasteboardType(t)) }
+                return item
+            })
+            if !wasRunning { edit.terminate() }
+            exit(2)
+        }
         /// One press as the Auto read source makes it. "Copied" stands in for
         /// Claude Code's copy-on-select landing before the press.
         func press(copied: String?, mode: CaptureMode = .auto) async -> (text: String, ms: Int, clipboard: String) {
+            await stillInFront()
             if let copied { pb.clearContents(); pb.setString(copied, forType: .string) }
             let t0 = ProcessInfo.processInfo.systemUptime
             let c = await TextCapture.capture(mode: mode, allowCopySkip: !legacy)
@@ -173,6 +190,7 @@ enum CaptureProbe {
         // new highlight lands.
         TextInsert.postsPaste = false
         defer { TextInsert.postsPaste = true }
+        await stillInFront()
         TextInsert.insertAtCursor("dictated words")
         try? await Task.sleep(for: .milliseconds(900))   // the paste's restore runs at 0.65 s
         let afterDictation = await press(copied: nil)
@@ -180,17 +198,18 @@ enum CaptureProbe {
         // A copy that was waiting before the dictation is still fresh after it.
         let waiting = "copied before dictating \(UUID().uuidString.prefix(6))"
         pb.clearContents(); pb.setString(waiting, forType: .string)
+        await stillInFront()
         TextInsert.insertAtCursor("more dictated words")
         try? await Task.sleep(for: .milliseconds(900))
         let keptFresh = await press(copied: nil)
         ok("a copy waiting before a dictation still skips the ⌘C", keptFresh.ms < 350 && keptFresh.clipboard == waiting,
            "(\(keptFresh.ms) ms)")
         // The user selects text in it after all: the ⌘C works and clears its record.
-        key(0)   // ⌘A
+        await stillInFront(); key(0)   // ⌘A
         try? await Task.sleep(for: .milliseconds(250))
         let copiedSel = await press(copied: nil, mode: .clipboard)
         ok("a ⌘C that works still reads the selection", copiedSel.text.contains(marker), "(got \(copiedSel.text.count) chars)")
-        key(125, cmd: true)   // deselect
+        await stillInFront(); key(125, cmd: true)   // deselect
         try? await Task.sleep(for: .milliseconds(250))
         let after = await press(copied: "copy after a success")
         ok("after a success one press is not enough to skip it again", after.ms >= 200, "(\(after.ms) ms)")
@@ -207,6 +226,34 @@ enum CaptureProbe {
            "(front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"))")
         try? await Task.sleep(for: .milliseconds(2400))
         ok("and it goes away by itself", Notice.panel?.isVisible != true)
+
+        // macOS 27.3 can allow Yap in some apps and not in this one. First the real
+        // answer: with the whole grant, the per-app check must not say no.
+        ok("with access to all apps, this app is allowed", Permissions.access != .all || Permissions.allowed(in: edit.bundleIdentifier),
+           "(access: \(Permissions.access))")
+        let dictation = DictationController.shared
+        let allowedWords = "pasted where allowed \(UUID().uuidString.prefix(6))"
+        await stillInFront()
+        let pasted = dictation.insertDictated(allowedWords)
+        try? await Task.sleep(for: .milliseconds(900))
+        await stillInFront(); key(0)   // ⌘A
+        try? await Task.sleep(for: .milliseconds(250))
+        ok("a dictation is pasted in an allowed app", await press(copied: nil, mode: .clipboard).text.contains(allowedWords) && pasted)
+
+        Permissions.probeAllowed = { _ in false }
+        let refusedRead = await press(copied: "already copied", mode: .clipboard)
+        ok("a refused app gets no ⌘C", refusedRead.text.isEmpty && refusedRead.ms < 150 && refusedRead.clipboard == "already copied",
+           "(\(refusedRead.ms) ms)")
+        let refusedWords = "copied where refused \(UUID().uuidString.prefix(6))"
+        await stillInFront()
+        let claimed = dictation.insertDictated(refusedWords)
+        try? await Task.sleep(for: .milliseconds(900))   // past the paste's clipboard restore
+        ok("a dictation there stays on the clipboard", !claimed && pb.string(forType: .string) == refusedWords)
+        Permissions.probeAllowed = nil
+        await stillInFront(); key(0)
+        try? await Task.sleep(for: .milliseconds(250))
+        let whole = await press(copied: nil, mode: .clipboard).text
+        ok("and is not pasted, and the app is read again once allowed", whole.contains(marker) && !whole.contains(refusedWords))
 
         await closeDocument()
         print(failures == 0 ? "capturetest PASS" : "capturetest FAIL (\(failures))")

@@ -14,6 +14,11 @@ it is most likely the app's own late copy of the highlight. Why, and what it cos
 pre-existing clipboard on a failed copy — that's what made Yap "read text I
 didn't select." `--selftest` covers the clipboard restore.
 
+**From macOS 27.3 the grant can cover some apps and not others.** `AXIsProcessTrusted`
+then still says yes, so anything about to touch an app asks `Permissions.allowed(in:)`.
+In a refused app a capture sends no ⌘C (it would also count as "⌘C never works here")
+and a dictation stays on the clipboard. `--capturetest` covers both.
+
 **`readSource` has three modes** (`Prefs.ReadSource`): `selection` (AX + ⌘C
 only, strict — keeps the no-stale-clipboard invariant), `clipboard` (reads the
 current clipboard directly, the no-Accessibility path), and **`auto`** (try the
