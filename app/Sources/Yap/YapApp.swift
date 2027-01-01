@@ -13,7 +13,7 @@ import SwiftUI
 enum YapMain {
     /// Probes that write settings. The bare executable has a settings domain of its
     /// own; the bundled app's is the owner's.
-    static let settingsProbes: Set<String> = ["--apitest", "--apiserve", "--dictmeasure", "--dictstop", "--dictending",
+    static let settingsProbes: Set<String> = ["--apitest", "--apiserve", "--dictmeasure", "--dictstop", "--dictending", "--dictlive",
                                               "--providertest", "--uishot", "--uihold", "--firstrun"]
 
     /// The settings probe being asked of the bundled app, which must refuse it.
@@ -70,6 +70,10 @@ enum YapMain {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""
             let name = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : ""
             DictationProbe.runBench(path: path, model: BatchEar.Model(rawValue: name) ?? .unified)
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--dictlive"), CommandLine.arguments.count > i + 1 {
+            let c = CommandLine.arguments.dropFirst(i + 2).first.flatMap(Dictation.EngineChoice.init) ?? .multilingual
+            DictationProbe.runLive(path: CommandLine.arguments[i + 1], choice: c)
         }
         if let i = CommandLine.arguments.firstIndex(of: "--dictending") {
             let path = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : ""

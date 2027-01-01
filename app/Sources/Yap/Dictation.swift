@@ -11,21 +11,34 @@ import FluidAudio
 /// partial callback returns the **full running transcript** (all tokens so far),
 /// so earlier words self-correct as more context arrives — not a per-chunk
 /// fragment. English uses Parakeet EOU "Flash" (160 ms chunks, lowest latency);
-/// multilingual uses Nemotron streaming. The model loads once and is reused
+/// multilingual uses Nemotron Unified (25 languages). The model loads once and is reused
 /// across push-to-talk sessions (reset between them), so there's no per-press
 /// reload.
 @MainActor
 final class Dictation: ObservableObject {
 
-    /// User-facing engine choice → concrete streaming model variant.
+    /// User-facing language choice → the two models behind it.
     enum EngineChoice: String, CaseIterable, Identifiable {
         case english      // Parakeet EOU Flash — real-time English, 160 ms chunks
-        case multilingual // Nemotron streaming — 25 languages, 560 ms chunks
+        case multilingual // Nemotron Unified — 25 languages, 560 ms behind the speaker
         var id: String { rawValue }
-        var label: String { self == .english ? "English" : "Multilingual" }
-        var variant: StreamingModelVariant {
-            self == .english ? .parakeetEou160ms : .nemotron560ms
+        var label: String { self == .english ? "English" : "25 languages (automatic)" }
+
+        /// The streaming model behind the live words. Not `.nemotron560ms`: that one is
+        /// English only, and got 95% of the words wrong in other languages.
+        func makeLiveModel() -> any StreamingAsrManager {
+            switch self {
+            case .english: StreamingModelVariant.parakeetEou160ms.createManager()
+            case .multilingual:
+                StreamingUnifiedAsrManager(config: UnifiedConfig(
+                    leftFrames: 70, chunkFrames: 2, rightFrames: 5, family: .nemotronMultilingual(.auto)))
+            }
         }
+        var liveModelName: String { self == .english ? "Parakeet Flash" : "Nemotron Unified" }
+
+        /// What the multilingual pair understands, by name.
+        static let languages: [String] = NemotronUnifiedLanguage.allCases.filter { $0 != .auto }
+            .compactMap { Locale(identifier: "en").localizedString(forLanguageCode: $0.rawValue) }.sorted()
         /// High-accuracy batch model for the final re-transcription on stop —
         /// FluidVoice's two-model design: fast streaming for the live feel, this for
         /// the inserted text. Why these: `docs/agent/ears.md`, *Which model*.
@@ -113,8 +126,13 @@ final class Dictation: ObservableObject {
     // batch over everything you said), plus the loaded batch model.
     private nonisolated let recorder = BufferQueue()
     private var captureFormat: AVAudioFormat?
-    private var finalASR: BatchEar?
+    @Published private var finalASR: BatchEar?
     private var finalLoadedFor: EngineChoice?
+    /// The model that writes the inserted text: the one loaded, which can be the older
+    /// one while an update downloads, else the one this language will load.
+    var typingModel: BatchEar.Model {
+        finalLoadedFor == engineChoice ? finalASR?.model ?? engineChoice.finalModel : engineChoice.finalModel
+    }
     private var finalTask: Task<Void, Never>?   // tracked final-pass (v2/v3) warm-up
     private var refineTask: Task<Void, Never>?  // rolling accurate-preview loop
     /// Bumped per capture session to reject stale preview writes.
@@ -228,7 +246,7 @@ final class Dictation: ObservableObject {
         Prefs.shared.dictationEngine = choice.rawValue
         if Dictation.loadMayWriteState(starting: starting, state: state) { state = .loadingModel }
         do {
-            let mgr = choice.variant.createManager()
+            let mgr = choice.makeLiveModel()
             try await mgr.loadModels()
             // A newer switch superseded this load while it ran — discard it.
             guard !Task.isCancelled, engineChoice == choice else { return }
@@ -288,8 +306,8 @@ final class Dictation: ObservableObject {
             // The user may have switched engines (or this task was cancelled by a
             // delete) while it loaded: don't install a now-stale model.
             guard !Task.isCancelled, engineChoice == choice else { return }
+            finalLoadedFor = choice   // before the published one, so views read the pair
             finalASR = ear
-            finalLoadedFor = choice
         } catch {
             Log.write("dictation: \(model.rawValue) did not load: \(error.localizedDescription)")
         }

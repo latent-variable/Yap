@@ -100,6 +100,12 @@ enum UIShotProbe {
                                        to: out.appending(path: "settings-\(name)-\(suffix).png")) { written += 1 }
                         prefs.engine = was
                     }
+                    guard pane == .dictation else { continue }   // and with the other language choice
+                    ears.engineChoice = .multilingual
+                    let view = SettingsView().environmentObject(state).environmentObject(prefs)
+                    if await shoot(view, width: 860, height: 620, look: look,
+                                   to: out.appending(path: "settings-dictation-25-\(suffix).png")) { written += 1 }
+                    ears.engineChoice = .english
                 }
             }
             print("uishot: wrote \(written) images to \(out.path)")

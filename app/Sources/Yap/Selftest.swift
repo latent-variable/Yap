@@ -474,6 +474,12 @@ enum Selftest {
         checkBool("error is writable",
                   Dictation.loadMayWriteState(starting: false, state: .error("x")), true)
 
+        // The live model for other languages was an English-only one, so the preview was noise.
+        checkBool("multilingual live words come from a multilingual model",
+                  Dictation.EngineChoice.multilingual.makeLiveModel() is StreamingUnifiedAsrManager, true)
+        checkBool("the language list names all 25",
+                  Dictation.EngineChoice.languages.count == 25 && Dictation.EngineChoice.languages.contains("Spanish"), true)
+
         // The batch model must belong to the session's engine, not the live picker
         // selection. Switching multilingual→English mid-utterance loaded the English
         // batch model and ran it over Spanish audio; the garbage overrode the correct

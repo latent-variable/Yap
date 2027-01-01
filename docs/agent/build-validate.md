@@ -26,6 +26,7 @@ cd app && swift build --disable-keychain && "$(swift build --show-bin-path)/Yap"
 # vs a full pass, real time. --legacy forces the full final pass (the control).
 "$(swift build --show-bin-path)/Yap" --dictbench speech.aiff
 "$(swift build --show-bin-path)/Yap" --dictstop speech.aiff [seconds] [--legacy]
+"$(swift build --show-bin-path)/Yap" --dictlive spanish.aiff [english|multilingual]   # do the live words match the inserted text?
 # Words and delay over recorded speech with known text (fetches 126 MB once):
 (cd .. && bash scripts/dictation_measure.sh [--delay] [--busy N] [--cut-start ms] [--verbose])
 # A fresh install, end to end: launch fetches Kokoro (~340 MB, real download),

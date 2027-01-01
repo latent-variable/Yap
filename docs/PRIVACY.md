@@ -38,8 +38,8 @@ sends your audio, your text, or anything that identifies you.
   Settings ▸ General to stop this.
 - **Dictation models.** With Dictation on (the default), Yap loads the selected
   model pair at launch and downloads any missing files. English uses Parakeet
-  Flash for streaming and Parakeet Unified (~600 MB) for the final pass; multilingual uses
-  Nemotron and Parakeet TDT v3. They are cached in
+  Flash for streaming and Parakeet Unified (~600 MB) for the final pass; the
+  25-language choice uses Nemotron Unified (~600 MB) and Parakeet TDT v3. They are cached in
   `~/Library/Application Support/FluidAudio/Models`. If you delete them in
   Settings ▸ Models, they download again at the next launch. Turn off
   **Dictation (ears)** in Settings ▸ General to stop this.
