@@ -179,12 +179,9 @@ details: `docs/agent/releases.md`.
 
 ## Acceleration (measured, not assumed)
 
-Kokoro runs on the **CPU on purpose**, and there is no setting for it. Core ML takes
-only 1,038 of its 2,256 operations and hands the rest back to the CPU. On an M5 Max
-(2026-12-31, medians of 8) it was 4 to 27% slower on three texts and loaded in 4.2 s
-against 0.9 s. To measure again: `YAP_PROVIDER=coreml` (or `PARLEY_PROVIDER`) →
-`server.py --provider`; `/health` reports `active_providers`. CPU is always the fallback.
-Pocket runs on the CPU too: `docs/agent/engines.md`, *Pocket on the Neural Engine*.
+Both voices run on the **CPU on purpose**, and there is no setting for it: Core ML ran
+Kokoro slower. Numbers, and how to measure again: `docs/agent/engines.md`, *Which chip*.
+If you "enable the GPU", benchmark first.
 
 ## Capture (the reliability gotcha)
 

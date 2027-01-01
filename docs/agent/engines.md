@@ -108,9 +108,15 @@ Key facts an agent must keep straight:
   `NSViewIsCurrentlyBuildingLayerTreeForDisplay` because the MenuBarExtra's layer
   tree is mid-build. Flags that just print and `exit(0)` are fine where they are.
 
-## Pocket on the Neural Engine
+## Which chip
 
-Looked at 2026-12-31, from FluidAudio's docs, not measured here. FluidAudio has a Core ML
+**Kokoro.** Core ML takes only 1,038 of its 2,256 operations and hands the rest back to the
+CPU. On an M5 Max (2026-12-31, medians of 8) it was 4 to 27% slower on three texts and
+loaded in 4.2 s against 0.9 s. To measure again: `YAP_PROVIDER=coreml` (or
+`PARLEY_PROVIDER`) → `server.py --provider`; `/health` reports `active_providers`. CPU is
+always the fallback.
+
+**Pocket on the Neural Engine.** Looked at 2026-12-31, from FluidAudio's docs, not measured here. FluidAudio has a Core ML
 port of the Pocket model we use, but only one of its four parts fits the Neural Engine; two
 run on the GPU and one on the CPU. Newer small Pocket models (2m to 31m) do run mostly
 there, at 18 to 47 times real time on an M5 Pro. They are English only, need macOS 15, and

@@ -14,8 +14,8 @@ final class BackendManager: NSObject, ObservableObject {
     private var process: Process?
     /// PID of an orphaned Yap backend we've adopted (we have no Process handle
     /// to it — it outlived its spawner — so we manage it by PID/signal instead).
-    /// What runs Kokoro. Not a setting: Core ML was slower on every text (`AGENTS.md`,
-    /// *Acceleration*). `YAP_PROVIDER=coreml` measures it again.
+    /// What runs Kokoro. Not a setting: Core ML was slower on every text (`docs/agent/engines.md`,
+    /// *Which chip*). `YAP_PROVIDER=coreml` measures it again.
     var provider = ProcessInfo.processInfo.environment["YAP_PROVIDER"] ?? "auto"
     private var stopping = false
     @Published private(set) var restarting = false
