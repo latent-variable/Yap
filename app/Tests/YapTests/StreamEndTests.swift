@@ -84,6 +84,30 @@ final class StreamEndTests: XCTestCase {
         XCTAssertTrue(r.incomplete)
     }
 
+    /// `/synthesize` over the real client: each sentence is sent, and a stream that breaks
+    /// off is an error.
+    @MainActor
+    func testSpeechSentBackFollowsTheStreamToItsEnd() async {
+        final class Out: @unchecked Sendable { var lines: [String] = [] }
+        func outcome(_ body: Data) async -> (sounds: Int, last: String) {
+            Canned.body = body
+            Canned.headers = ["X-Stream-Footer": "YEND", "X-Marks": "1"]
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [Canned.self]
+            let client = BackendClient(session: URLSession(configuration: config)), out = Out()
+            _ = await SpeechSound.answer(sent: "One. Two.", cleaned: "One. Two.", semitones: 0, voice: { onMark, onChunk, goOn in
+                try await client.streamPCM(text: "x", voice: "v", speed: 1, awaitCapacity: goOn, onMark: onMark, onChunk: onChunk)
+            }, ear: { _, _ in nil }, refusal: { nil }, write: { out.lines.append(String(decoding: $0, as: UTF8.self)); return true })
+            return (out.lines.filter { $0.contains(#""aac""#) }.count, out.lines.last ?? "")
+        }
+        let two = stretch("One.", samples: 9000, silence: 500) + stretch("Two.", samples: 100, silence: 0)
+        let whole = await outcome(two + Self.footer), broken = await outcome(two)
+        XCTAssertEqual(whole.sounds, 2)
+        XCTAssertEqual(whole.last, "{\"outcome\":\"finished\"}\n")
+        XCTAssertEqual(broken.sounds, 2)
+        XCTAssertTrue(broken.last.contains(#""outcome":"error""#), broken.last)
+    }
+
     func testAnUnmarkedStreamEndsAsItAlwaysDid() async throws {
         let audio = Data(repeating: 7, count: 30000)
         let whole = try await read(audio + Self.footer, marked: false), broken = try await read(audio, marked: false)

@@ -164,6 +164,66 @@ final class AppState: ObservableObject {
         if !keepQueue { clearSpeakQueue() }
         generation += 1
         ahead?.cancel()   // a read goes before anything made ahead
+        sending?.cancel()   // and before anything made to be sent back
+    }
+
+    /// Speech being made for a program that wants the sound itself.
+    private var sending: Task<Void, Error>?
+
+    /// What one such program asked for, checked.
+    struct SoundRequest {
+        var raw: String
+        var cleaned: String
+        var params: ReadParams
+    }
+
+    func soundRequest(_ raw: String, options: SpeakOptions) -> Result<SoundRequest, APIError> {
+        Self.resolveRead(options, combined: combinedVoices, hdInstalled: hdInstalled,
+                         prefsEngine: prefs.engine, prefsVoice: prefs.voice,
+                         prefsHDVoice: prefs.hdVoice, prefsSpeed: prefs.speed).flatMap { params in
+            let cleaned = self.cleaned(raw, options)
+            guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .failure(APIError(400, "empty_text", "Nothing left to say after cleanup."))
+            }
+            return .success(SoundRequest(raw: raw, cleaned: cleaned, params: params))
+        }
+    }
+
+    /// Make the speech of `asked` and hand it to `write` (`SpeechSound`). It never touches
+    /// the player, the status, the settings or History, and the person at the Mac goes
+    /// first: a read or a dictation ends it. `voice`: a test brings its own.
+    func synthesize(_ asked: SoundRequest, dictation: @escaping @MainActor () -> Dictation.State,
+                    voice: SpeechSound.Voice? = nil, write: @escaping @Sendable (Data) async -> Bool) async {
+        func refusal() -> String? {
+            // An old dictation error is nobody dictating. Somebody waits for this speech and
+            // nothing of it is held, so neither a busy memory nor an engine that is down
+            // refuses it: it is started, as for a read.
+            var ears = dictation()
+            if case .error = ears { ears = .idle }
+            return SpeechAhead.refusal(.init(voice: status, waiting: speakQueue.count, dictation: ears, backendReady: true,
+                                             changingModels: deletingKokoro || deletingHD, pressure: 1))
+        }
+        let p = asked.params, pitch = p.pitch ?? prefs.pitch / 100, pauses = prefs.pauseScale, backend = self.backend
+        let engine: SpeechSound.Voice = voice ?? { onMark, onChunk, goOn in
+            try await backend.startIfNeeded()
+            try Task.checkCancellation()
+            try await backend.client.streamPCM(text: asked.cleaned, voice: p.voice, speed: 1, pauseScale: pauses, engine: p.engine,
+                                               pitch: pitch, awaitCapacity: goOn, onMark: onMark, onChunk: onChunk)
+        }
+        var mine: Task<Void, Error>?
+        let sentences = SpeechAhead.Counter(), began = ProcessInfo.processInfo.systemUptime
+        let stopped = await SpeechSound.answer(sent: asked.raw, cleaned: asked.cleaned, semitones: pitch, voice: engine,
+                                               made: sentences, refusal: refusal, started: {
+            sending?.cancel()   // one at a time, and the newest is the one that is wanted
+            ahead?.cancel()     // nobody waits for that one yet
+            sending = $0
+            mine = $0
+        }, replaced: { sending != $0 }, write: write)
+        if sending == mine { sending = nil }
+        // How much and how long, never what.
+        let made = sentences.made
+        Log.write(String(format: "speech sent back: %d sentences, %.1f s, in %.1f s%@", made.sentences, made.seconds,
+                         ProcessInfo.processInfo.systemUptime - began, stopped.map { " (stopped: \($0))" } ?? ""))
     }
 
     /// Speech being made for a read nobody asked for yet.
@@ -175,21 +235,16 @@ final class AppState: ObservableObject {
     func prepare(_ raw: String, options: SpeakOptions, dictation: @escaping @MainActor () -> Dictation.State) async
         -> Result<(stopped: String?, made: SpeechAhead.Made), APIError> {
         func refusal() -> String? {
-            SpeechAhead.refusal(.init(voice: status, waiting: speakQueue.count, dictation: dictation(),
-                                      backendReady: backend.ready, changingModels: deletingKokoro || deletingHD,
-                                      pressure: SpeechAhead.memoryPressure()))
+            if sending != nil { return "speaking" }   // somebody waits for that one
+            return SpeechAhead.refusal(.init(voice: status, waiting: speakQueue.count, dictation: dictation(),
+                                             backendReady: backend.ready, changingModels: deletingKokoro || deletingHD,
+                                             pressure: SpeechAhead.memoryPressure()))
         }
         if let why = refusal() { return .success((why, .init())) }
-        let params: ReadParams
-        switch Self.resolveRead(options, combined: combinedVoices, hdInstalled: hdInstalled,
-                                prefsEngine: prefs.engine, prefsVoice: prefs.voice,
-                                prefsHDVoice: prefs.hdVoice, prefsSpeed: prefs.speed) {
+        let params: ReadParams, cleaned: String
+        switch soundRequest(raw, options: options) {
         case .failure(let e): return .failure(e)
-        case .success(let p): params = p
-        }
-        let cleaned = self.cleaned(raw, options)
-        guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .failure(APIError(400, "empty_text", "Nothing left to say after cleanup."))
+        case .success(let asked): (params, cleaned) = (asked.params, asked.cleaned)
         }
         ahead?.cancel()   // one at a time, and the newest is the one that is wanted
         let client = backend.client, pitch = params.pitch ?? prefs.pitch / 100

@@ -45,6 +45,7 @@ reports it as `api_version`. A breaking change to a route or field bumps it.
   appear in History like any other read or dictation, marked as the agent's
   ("agent" on a read, "Agent API" on a dictation, with the app it was pasted
   into when it was), so you can see what your agents had Yap say and hear.
+  Speech that is sent back (`/synthesize`) was not read out, and is not in History.
   Audio is never saved.
 - **Nothing leaves the machine.** The socket is a file. The API makes no network
   call and adds none (see `PRIVACY.md`).
@@ -173,6 +174,49 @@ memory only. Of a longer text it makes the first three minutes and says `finishe
 `seconds` is how much it made, and the rest is made as it plays. Nothing is written to disk or to History, and the log gets how many
 sentences and how long they took. The sound is found again by sentence, so a `/speak`
 that begins in the middle uses the rest.
+
+### `POST /synthesize`
+
+Have speech made and get the sound itself, to play or store where you like. Yap plays
+nothing, opens no microphone and changes no setting. The fields are those of `/prepare`:
+`text`, `voice`, `engine`, `pitch`, `clean`. The sound is at normal speed: your player
+sets the speed.
+
+```
+curl -sN --unix-socket "$SOCK" http://yap/synthesize -d '{"text":"Build finished. Two tests are slow."}'
+```
+
+The answer is one JSON object per line, sent as soon as it is there:
+
+```json
+{"sentence":0,"aac":"//FYQ…","seconds":1.28}
+{"sentence":0,"words":[{"from":0,"to":5,"at":0.103},{"from":6,"to":14,"at":0.412}]}
+{"sentence":1,"aac":"//FYQ…","seconds":1.451}
+{"sentence":1,"words":[{"from":16,"to":19,"at":0.11}]}
+{"outcome":"finished"}
+```
+
+- `aac` is base64 of AAC-LC in ADTS, 24 kHz, one channel, about 32 kbit/s (240 KB a
+  minute). Each piece can be decoded alone, and the pieces put one after another are the
+  whole speech with its pauses. `seconds` is how long the piece is when decoded.
+- `words` says where each word is in the `text` you sent (`from`, `to`, `rough`, as for
+  `/speak`) and when it begins (`at`, seconds into that piece). A word that stands for
+  nothing you sent, or whose time is not sure, is left out. A `words` line follows its
+  `aac` line, but not always at once: Pocket's words are heard back by the dictation
+  model, which can need many seconds the first time, and the sound does not wait. Without
+  a dictation model the list is empty for Pocket.
+- The last line is the outcome: `finished`, `error` (with `error`) or `stopped` (with
+  `reason`). What came before it is good. Without an outcome line the answer is not whole.
+
+The person at the Mac goes first. A read, a dictation or a stop ends the answer, and it
+does not begin while one is on. The reasons are those of `/prepare`, except that a Mac
+short of memory does not refuse it and the engine is started when it is not running:
+`speaking`, `dictating`, `not_ready`, `replaced` (by a newer `/synthesize`; there is one at
+a time) or `gone`. A `/prepare` gives way to it, with `speaking`.
+
+Nothing is kept: no sound or text on disk, in History or in the log, which gets how many
+sentences and how long they took. Errors before the first line are as for `/speak`. Read
+the lines as they come: a caller that takes nothing for ten seconds is hung up on.
 
 ### `POST /stop`, `POST /pause`, `POST /resume`
 

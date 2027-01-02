@@ -118,6 +118,13 @@ final class BackendManager: NSObject, ObservableObject {
         !ready || (process.map { !$0.isRunning } ?? false) || adoptedExited
     }
 
+    /// For a caller that shows nothing: up, or an error that says why not.
+    func startIfNeeded() async throws {
+        guard needsStart else { return }
+        await start()
+        if !ready { throw NSError(domain: "Yap", code: 503, userInfo: [NSLocalizedDescriptionKey: lastError ?? "Backend not ready"]) }
+    }
+
     /// An adopted orphan has no Process handle, only its PID, so its death is
     /// read from the kernel: ESRCH means gone (EPERM would mean alive).
     private var adoptedExited: Bool {
