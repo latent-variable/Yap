@@ -110,7 +110,7 @@ enum HTTPHeadResult: Equatable {
 }
 
 enum AgentRoute: String, CaseIterable {
-    case status, voices, speak, prepare, stop, pause, resume, listen, listenStop
+    case status, voices, speak, prepare, synthesize, stop, pause, resume, listen, listenStop
 
     var method: String {
         switch self {
@@ -124,6 +124,7 @@ enum AgentRoute: String, CaseIterable {
         case .voices: return "/voices"
         case .speak: return "/speak"
         case .prepare: return "/prepare"
+        case .synthesize: return "/synthesize"
         case .stop: return "/stop"
         case .pause: return "/pause"
         case .resume: return "/resume"

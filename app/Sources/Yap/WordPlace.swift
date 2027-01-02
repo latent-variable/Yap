@@ -125,6 +125,7 @@ final class ReadTracker: @unchecked Sendable {
     private var end = 0.0
     private var unheard = [Float]()      // audio of the last segment, while its times are wanted
     private var wanted = 0
+    private var hearing: Task<Void, Never>?
     private let ear: @Sendable ([Float], [String]) async -> [Double?]?
 
     /// `ear` places known words in audio when the engine cannot (see `WordEar`).
@@ -168,9 +169,25 @@ final class ReadTracker: @unchecked Sendable {
             let samples = self.unheard, index = self.segments.count - 1, spoken = self.segments[index].spoken
             self.unheard = []
             self.wanted = 0
-            Task { [ear = self.ear] in
+            self.hearing = Task { [ear = self.ear] in
                 guard let found = await ear(samples, spoken) else { return }
                 self.q.async { self.correct(index, found, seconds: Double(samples.count) / 24000) }
+            }
+        }
+    }
+
+    /// The words of the last marked stretch, once their times are as good as they get.
+    /// `at` is in seconds into the stretch. Left out: a word that stands for nothing in
+    /// the text that was sent, and one whose time is not sure.
+    /// It may take seconds, and the next stretch may be marked meanwhile.
+    func settled() -> Task<[(place: WordPlace, at: Double)], Never> {
+        let (index, hearing) = q.sync { (segments.count - 1, self.hearing) }
+        return Task {
+            await hearing?.value
+            return q.sync {
+                guard index >= 0 else { return [] }
+                let s = segments[index]
+                return s.words.compactMap { w in w.sure ? w.place.map { ($0, w.start - s.start) } : nil }
             }
         }
     }

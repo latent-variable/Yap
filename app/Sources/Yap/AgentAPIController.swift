@@ -78,6 +78,7 @@ final class AgentAPIController {
         case .voices: return .json(voicesObject())
         case .speak: return await speak(req)
         case .prepare: return await prepare(req)
+        case .synthesize: return synthesize(req)
         case .stop:
             let was = state.status
             state.stop()
@@ -158,6 +159,26 @@ final class AgentAPIController {
                                       "seconds": AgentAPI.decimal(made.seconds, places: 1)]
             if let stopped { out["reason"] = stopped }
             return .json(out)
+        }
+    }
+
+    /// The speech itself goes back to the caller, and to nobody else. Nothing is played.
+    private func synthesize(_ req: HTTPRequest) -> HTTPResponse {
+        guard prefs.voiceEnabled else {
+            return .error(APIError(403, "voice_disabled", "Reading aloud is turned off in Yap's settings."))
+        }
+        let r: SpeakRequest
+        switch AgentAPI.parsePrepare(req.body) {
+        case .failure(let e): return .error(e)
+        case .success(let v): r = v
+        }
+        let ears = dictation, state = state
+        switch state.soundRequest(r.text, options: .init(engine: r.engine, voice: r.voice, pitch: r.pitch, clean: r.clean)) {
+        case .failure(let e): return .error(e)
+        case .success(let asked):
+            var response = HTTPResponse(status: 200, contentType: "application/x-ndjson", body: Data())
+            response.lines = { write in await state.synthesize(asked, dictation: { ears.dictation.state }, write: write) }
+            return response
         }
     }
 

@@ -69,6 +69,7 @@ behind one int16-PCM contract.
 | Pocket TTS engine (catalog + cloning, lazy) | `backend/pocket_engine.py` |
 | One loudness for every built-in voice: a fixed gain each and a peak limiter, clones untouched | `backend/voice_levels.py` |
 | Speech made before it is asked for (`POST /prepare`): the sentences, held in memory; when it may run | `backend/prepared.py`, `SpeechAhead.swift` |
+| Speech sent back instead of played (`POST /synthesize`): sentences as AAC, with their words' times | `SpeechSound.swift` |
 | Which word is being heard: Kokoro's own times; Pocket's, heard back; the word's place in the text; the measure (`--wordtest`) | `backend/word_times.py`, `WordEar.swift`, `WordPlace.swift`, `WordProbe.swift` |
 
 ## Read pipeline
