@@ -154,9 +154,9 @@ mode `0600`). The API adds no outbound network call.
 
 A program can also have speech made before it is asked for (`/prepare`). Its sound is
 held in memory for 15 minutes at most, never on disk, and its text is not in History
-or the log. Or it can ask for the sound itself (`/synthesize`): Yap plays and keeps
-nothing of that, and the sound goes only to the program that asked, which decides what
-happens to it.
+or the log. Or it can ask for the sound itself (`/synthesize`): Yap does not play it,
+and neither the sound nor its text is saved to disk, in History or in the log. The
+sound goes only to the program that asked, which decides what happens to it.
 
 It cannot stop a program running as *you* from using it. Speaking is harmless.
 Listening is not, because those programs would borrow Yap's Microphone grant
